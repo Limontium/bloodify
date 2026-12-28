@@ -723,7 +723,7 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
                     if first.is_empty() { std.text.push_char(mut first, ch) }
                 }
                 v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
-                    v.text("l", first, v.style(ui.Style { color: .Some(white(0.92)), font: ui.Font.aligned(size * 0.5, TITLES, .Center) }))
+                    v.text("l", first, v.style(ui.Style { color: .Some(white(0.92)), font: font_of(first, ui.Font.aligned(size * 0.5, TITLES, .Center)) }))
                 }
             }
         } else {

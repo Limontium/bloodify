@@ -183,7 +183,7 @@ fn draw_words(mut v: ui.View<Msg>, look: Look, s: State, w: f32, h: f32, size: f
         .Missing => "No words for this song"
         .Plain(ls) => {
             v.scroll("words", ui.Box { h: .Fill, gap: size * 0.4, pad: ui.Insets { left: size, top: size * 2.0, right: size, bottom: size * 4.0 } }) { v =>
-                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(type_of(size * 0.8, HALF, 0xd9cfd0))) }
+                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(ls[i], type_of(size * 0.8, HALF, 0xd9cfd0)))) }
             }
             return
         }

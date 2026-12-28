@@ -261,7 +261,7 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
 fn field(mut v: ui.View<Msg>, way: Way, key: str, label: str, value: str, w: f32, name: str, send: (move str) -> Msg) {
     v.row(key, ui.Box { w: if w > 0.0 { px(w) } else { .Fill }, h: px(36.0), gap: 4.0, align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: v.style(ui.Style { radius: 8.0, bg: .Some(white(0.08)) }) }) { v =>
         symbol(mut v, way, "i", name, 18.0, 13.0, 2, ink(FAINT))
-        v.field("f", label, value, ui.FieldSpec { h: px(32.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(BRIGHT)), pad: in_field(4.0, 32.0, 14.5), font: ui.Font.sized(14.5, REGULAR) }) }, send)
+        v.field("f", label, value, ui.FieldSpec { h: px(32.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(BRIGHT)), pad: in_field(4.0, 32.0, 14.5), font: font_of(value, ui.Font.sized(14.5, REGULAR)) }) }, send)
     }
 }
 

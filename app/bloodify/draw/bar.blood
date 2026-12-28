@@ -89,7 +89,7 @@ fn draw_bar(mut v: ui.View<Msg>, look: Look, s: State) {
 /// Words that lead somewhere: they light up under the pointer.
 fn words_button(mut v: ui.View<Msg>, key: str, text: str, st: ui.Style, move msg: Msg) {
     let h = std.f32.ceil(st.font.size_pt * 1.42)
-    v.button_box(key, text, .Hug, px(h), v.style(ui.Style { hover_color: .Some(ink(0xffffff)), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), text_align: .Some(.Left), ..st }), msg)
+    v.button_box(key, text, .Hug, px(h), v.style(ui.Style { hover_color: .Some(ink(0xffffff)), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), text_align: .Some(.Left), ..set_in(text, st) }), msg)
 }
 
 /// The artists of a song, each leading to its page. The words are drawn as one line, so nothing moves when the links come;
