@@ -31,7 +31,7 @@ fn key_on(key: str) -> str {
 }
 
 /// Words that name the computer, as they are right on this system.
-pub fn on_pc(words: str) -> str { if std.os.target() is .MacOs { words.clone() } else { words.replace("Mac", "PC").replace("the Finder", "the file manager").replace("the Keychain", "the keyring").replace("Keychain", "keyring") } }
+pub fn on_pc(words: str) -> str { if std.os.target() is .MacOs { words.clone() } else { words.replace("macOS error", "error").replace("macOS", "Bloodify").replace("Mac", "PC").replace("the Finder", "the file manager").replace("the Keychain", "the keyring").replace("Keychain", "keyring") } }
 
 fn commands(s: State) -> Vec<Hit> {
     let all = [

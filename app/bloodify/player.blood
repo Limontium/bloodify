@@ -716,6 +716,6 @@ pub fn say_error(e: librespot.Error) -> str {
         .KeyRefused => "Spotify wouldn't open this song just now. Try again in a few minutes"
         .Changed { what } => "$what was changed elsewhere meanwhile"
         .NotFound { what } => "Spotify doesn't have $what"
-        _ => e.message()
+        _ => on_pc(e.message())
     }
 }
