@@ -109,46 +109,13 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     defer { let _ = std.sync.Mutex.into_inner(move ring) }
     let frame = std.sync.Mutex.new(Frame {})
     defer { let _ = std.sync.Mutex.into_inner(move frame) }
+    let linux_frame = std.sync.Mutex.new(LinuxFrame {})
+    defer { let _ = std.sync.Mutex.into_inner(move linux_frame) }
     let out: u8 = 0
-
     scope {
-        let quiet = mode.quiet
-        let t0 = fork { if mode.lag > 0 { pass_late(mode.lag, late, deck) } }
-        let t1 = fork { provide { sound.Mac } { play_on(quiet, deck, library, told, now, ring) { MacAny.wake() } } }
-        // Read first: the session is opened with the song from the last time.
-        let s = State.started(d.state)
-        // Asked for before anything else, so that it is the first thing the session does.
-        if s.restored() is .Some((uri, ms)) { let _ = deck.try_send(.Prime { uri, ms }) }
-        let first = if s.restored() is .Some((uri, _)) { uri } else { "" }
-        let t2 = fork { if mode.pretend { pretend_on(library, news) { MacAny.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { MacAny.browse(url) } }) { MacAny.wake() } } }
-        let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
-        let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
-        let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
         let t7 = fork { provide { visuals.metal.Mtl } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
-
-        if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
-        s.tell_volume()
-        s.tell_eq()
-        let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
-
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, each)
-
-        s.ended(d.state)
-        // Nobody waits for the network when the person has said goodbye.
-        if !mode.quiet { MacWindow.leave() }
-        let _ = deck.try_send(.Quit)
-        let _ = library.try_send(.Quit)
-        let _ = screen.try_send(.Quit)
-        let _ = solo.try_send(.Quit)
-        std.sync.Channel.close(chores)
-        std.sync.Channel.close(late)
-        let _ = t0.join()
-        let _ = t1.join()
-        let _ = t2.join()
-        let _ = t3.join()
-        let _ = t4.join()
+        out = run_app_body(move mode, d, began, news, told, deck, late, library, chores, painted, solo, screen, now, ring, frame, linux_frame, each)
         let _ = t7.join()
-        let _ = t5.join()
     }
     out
 }
@@ -181,29 +148,45 @@ pub fn run_app_linux(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { 
     defer { let _ = std.sync.Mutex.into_inner(move ring) }
     let frame = std.sync.Mutex.new(Frame {})
     defer { let _ = std.sync.Mutex.into_inner(move frame) }
+    let linux_frame = std.sync.Mutex.new(LinuxFrame {})
+    defer { let _ = std.sync.Mutex.into_inner(move linux_frame) }
     let out: u8 = 0
+    scope {
+        let t7 = fork { screen_on_linux(d.visuals, screen, news, now, ring, frame, linux_frame) { MacAny.wake() } }
+        out = run_app_body(move mode, d, began, news, told, deck, late, library, chores, painted, solo, screen, now, ring, frame, linux_frame, each)
+        let _ = t7.join()
+    }
+    out
+}
 
+priv fn run_app_body(
+    move mode: Mode, d: Dirs, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
+    painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, screen: std.sync.Channel<ToScreen>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, linux_frame: std.sync.Mutex<LinuxFrame>, each: (u64, State) -> bool,
+) -> u8 needs { librespot.World, librespot.MacCalls, soloist.Mac, std.sys.Process, MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, sound.Mac, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let out: u8 = 0
     scope {
         let quiet = mode.quiet
         let t0 = fork { if mode.lag > 0 { pass_late(mode.lag, late, deck) } }
         let t1 = fork { provide { sound.Mac } { play_on(quiet, deck, library, told, now, ring) { MacAny.wake() } } }
+        // Read first: the session is opened with the song from the last time.
         let s = State.started(d.state)
+        // Asked for before anything else, so that it is the first thing the session does.
         if s.restored() is .Some((uri, ms)) { let _ = deck.try_send(.Prime { uri, ms }) }
         let first = if s.restored() is .Some((uri, _)) { uri } else { "" }
         let t2 = fork { if mode.pretend { pretend_on(library, news) { MacAny.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { MacAny.browse(url) } }) { MacAny.wake() } } }
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
         let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
-        let t7 = fork { screen_on_linux(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } }
 
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, each)
+        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, linux_frame, each)
 
         s.ended(d.state)
+        // Nobody waits for the network when the person has said goodbye.
         if !mode.quiet { MacWindow.leave() }
         let _ = deck.try_send(.Quit)
         let _ = library.try_send(.Quit)
@@ -216,7 +199,6 @@ pub fn run_app_linux(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { 
         let _ = t2.join()
         let _ = t3.join()
         let _ = t4.join()
-        let _ = t7.join()
         let _ = t5.join()
     }
     out
@@ -224,7 +206,7 @@ pub fn run_app_linux(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { 
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
+    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, linux_frame: std.sync.Mutex<LinuxFrame>, each: (u64, State) -> bool,
 ) -> u8 needs { MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, std.sys.Clock, std.sys.Stdio } {
     let bare = mode.quiet && !mode.window
     MacWindow.before()
@@ -238,6 +220,8 @@ priv fn window_loop(
     let turns: u64 = 0
     let script: u64 = 0
     let slot = ui.ExternalSlot { raw: 1 }
+    let linux_visual = ui.ImageId.none()
+    let linux_rgba: Vec<u8> = []
     let told_time = false
     let owed = false
     let pulled = false
@@ -471,24 +455,44 @@ priv fn window_loop(
 
         // The visual's newest picture
         if s.stage {
-            let new = frame.with { mut f =>
-                if f.n != l.seen_frame && f.texture != 0 {
-                    if std.os.target() is .MacOs {
+            if std.os.target() is .MacOs {
+                let new = frame.with { mut f =>
+                    if f.n != l.seen_frame && f.texture != 0 {
                         let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.bind_external(slot, .MetalTexture, f.texture, true) }
+                        l.seen_frame = f.n
+                        true
+                    } else { false }
+                }
+                if new {
+                    look.visual = ui.ImageId.external(slot)
+                    changed = true
+                }
+            } else {
+                let (got, fw, fh, fn_) = linux_frame.with { mut lf =>
+                    if lf.n != l.seen_frame && lf.w > 0 && lf.h > 0 && lf.rgba.len() == lf.w * lf.h * 4 {
+                        std.mem.swap(mut lf.rgba, mut linux_rgba)
+                        (true, lf.w, lf.h, lf.n)
+                    } else { (false, 0u64, 0u64, 0u64) }
+                }
+                if got {
+                    let new_id = ui.ImageId.none()
+                    let _ = r.with_window(ui.app.MAIN) { mut w => new_id = w.replace_image(linux_visual, linux_rgba, fw, fh) }
+                    if !new_id.is_none() {
+                        linux_visual = new_id
+                        look.visual = new_id
+                        l.seen_frame = fn_
+                        changed = true
                     }
-                    l.seen_frame = f.n
-                    true
-                } else { false }
-            }
-            if new {
-                look.visual = ui.ImageId.external(slot)
-                changed = true
+                }
             }
         } else if !look.visual.is_none() {
             // The window would hold on to the last picture, as large as itself.
             look.visual = ui.ImageId.none()
             if std.os.target() is .MacOs {
                 let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clear_external(slot) }
+            } else if !linux_visual.is_none() {
+                let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(linux_visual) }
+                linux_visual = ui.ImageId.none()
             }
         }
 
@@ -541,6 +545,9 @@ priv fn window_loop(
                 break
             }
         }
+    }
+    if !(std.os.target() is .MacOs) && !linux_visual.is_none() {
+        let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(linux_visual) }
     }
     0
 }
