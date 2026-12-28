@@ -1,0 +1,412 @@
+namespace visuals.linux
+
+// Pure-Blood CPU audio-reactive fallback renderer for Linux, matching the public API shape of `visuals.metal`.
+//
+// Why this is NOT a custom WGSL fragment executor:
+//   Blood's `shader` package does include a pure CPU tree-walking interpreter (`shader.Shader.render_cpu` /
+//   `shader.render_prog`, `MAX_CPU_SIDE = 16384`), but it cannot execute `visuals.Visual` shaders directly:
+//     1. `visuals.Visual` rewrites `last`, `glow`, `spectrum`, `wave`, `waves`, and `past` to use
+//        `texture_2d<f32>`, `sampler`, `textureSampleLevel`, `textureDimensions`, `textureNumLevels`,
+//        and `array<vec4f, 2208>`, none of which are supported by `pkg/shader`'s CPU interpreter subset.
+//     2. `Visual.shader` is private to `visuals`, and `Visual.wgsl()` includes `@group(0) @binding(2..4)`
+//        and `@fragment fn vis_fs` declarations rejected by `shader.load_source`.
+//     3. `Stage.draw` receives already-packed `params: [u8]` bytes and writes BGRA8 pixels, whereas
+//        `render_prog` takes `Vec<shader.V>` and outputs straight-alpha RGBA8.
+//     4. Tree-walking arbitrary shaders on CPU (up to 65,536 steps/pixel) is too slow for live 60 fps playback.
+//
+// Instead, this stage renders a deterministic, smooth, audio-reactive BGRA8 frame directly from
+// `visuals.Ear.signals()`, `visuals.Ear.pack(...)` (spectrum + stereo waveform), and palette colors
+// extracted from `params` (or derived from the visual's metadata when no `@color` uniform offset is
+// statically determinable). No foreign GPU handles or FFI are used.
+
+/// Opaque surface handle mirror of `visuals.metal.Thing`.
+/// On Linux there is no Metal GPU texture: passing `.Some(_)` to `Stage.draw` safely draws into the
+/// stage's own CPU BGRA8 buffer only and never dereferences the handle.
+@derive(Copy)
+@repr(transparent) pub struct Thing { priv raw: u64 }
+
+/// Constructs a handle from a raw integer address (for API parity with `visuals.metal`).
+pub fn Thing.from_raw(raw: u64) -> Thing { Thing { raw } }
+
+/// Why a stage cannot be opened or drawn.
+pub struct NoStage { pub why: str }
+
+/// CPU audio-reactive visualizer stage with the same public fields and methods as `visuals.metal.Stage`.
+pub struct Stage {
+    pub width: u64
+    pub height: u64
+    priv name: str
+    priv seed: u64
+    priv blurs: bool
+    priv crisp: bool
+    priv color_offsets: Vec<u64>
+    priv fallback_a: (f32, f32, f32)
+    priv fallback_b: (f32, f32, f32)
+    priv heard: Vec<f32>
+    priv out: Vec<u8>
+    priv count: u64
+    /// Heuristic estimated seconds per pixel (pure Blood has no `Clock` capability here).
+    priv each: f64
+    /// Maximum estimated seconds one frame may take; past it `draw` fails with `NoStage`.
+    pub limit: f64
+    /// Accepted for API parity with `visuals.metal`; no sleep/nap is performed without OS effects.
+    pub gentle: bool
+}
+
+/// Conservative CPU cost estimate per pixel (seconds) for the pure-Blood renderer.
+priv const EST_SEC_PER_PIXEL: f64 = 0.000000012
+/// Maximum supported stage side (matching `visuals.metal` and `shader.MAX_CPU_SIDE`).
+priv const MAX_SIDE: u64 = 16384
+
+priv fn clamp01(x: f32) -> f32 {
+    if !x.is_finite() { return 0.0 }
+    std.f32.clamp(x, 0.0, 1.0)
+}
+
+priv fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    if a == b { return if x < a { 0.0 } else { 1.0 } }
+    let t = clamp01((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+priv fn mix3(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> (f32, f32, f32) {
+    let k = clamp01(t)
+    (lerp(a.0, b.0, k), lerp(a.1, b.1, k), lerp(a.2, b.2, k))
+}
+
+priv fn add3(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) {
+    (a.0 + b.0, a.1 + b.1, a.2 + b.2)
+}
+
+priv fn scale3(a: (f32, f32, f32), s: f32) -> (f32, f32, f32) {
+    (a.0 * s, a.1 * s, a.2 * s)
+}
+
+priv fn rgb_from_bits(bits: u32) -> (f32, f32, f32) {
+    (((bits >> 16) & 255).to_f32() / 255.0, ((bits >> 8) & 255).to_f32() / 255.0, (bits & 255).to_f32() / 255.0)
+}
+
+priv fn read_f32_le(bytes: [u8], offset: u64) -> f32 {
+    let bits: u32 = bytes[offset].to_u32()
+        | (bytes[offset + 1].to_u32() << 8)
+        | (bytes[offset + 2].to_u32() << 16)
+        | (bytes[offset + 3].to_u32() << 24)
+    std.f32.from_bits(bits)
+}
+
+priv fn read_vec3_color(params: [u8], offset: u64) -> Option<(f32, f32, f32)> {
+    if offset + 12 > params.len() { return .None }
+    let r = read_f32_le(params, offset)
+    let g = read_f32_le(params, offset + 4)
+    let b = read_f32_le(params, offset + 8)
+    if !r.is_finite() || !g.is_finite() || !b.is_finite() { return .None }
+    if r < -0.01 || r > 1.5 || g < -0.01 || g > 1.5 || b < -0.01 || b > 1.5 { return .None }
+    let c = (clamp01(r), clamp01(g), clamp01(b))
+    // Ignore pure black placeholders so the visualization stays visible.
+    if c.0 + c.1 + c.2 < 0.05 { return .None }
+    .Some(c)
+}
+
+/// Deterministic tiny dithering hash matching `visuals.SHOW_MSL` to avoid 8-bit banding.
+priv fn dither(x: u64, y: u64, frame: u64) -> f32 {
+    let h: u32 = std.u32.wrapping_mul(x.to_u32(), 1597334677u32)
+        ^ std.u32.wrapping_mul(y.to_u32(), 3812015801u32)
+        ^ std.u32.wrapping_mul(frame.to_u32(), 2798796415u32)
+    h = std.u32.wrapping_add(std.u32.wrapping_mul(h ^ (h >> 16), 1664525u32), 1013904223u32)
+    h ^= h >> 15
+    h = std.u32.wrapping_mul(h, 2246822519u32)
+    h ^= h >> 13
+    (h >> 8).to_f32() / 16777216.0 - 0.5
+}
+
+/// Computes fallback primary/secondary palette colors from `v.name()` and any `@color` default.
+priv fn visual_palette(v: visuals.Visual, seed: u64) -> ((f32, f32, f32), (f32, f32, f32)) {
+    let found: Vec<(f32, f32, f32)> = []
+    for p in v.sliders() {
+        if p.control == shader.Control.Color {
+            if shader.color_bits(p.default) is .Some(bits) {
+                found.push(rgb_from_bits(bits))
+            }
+        }
+    }
+    if found.len() >= 2 { return (found[0], found[1]) }
+    let presets: [((f32, f32, f32), (f32, f32, f32)); 5] = [
+        ((0.95, 0.22, 0.28), (0.98, 0.62, 0.18)), // crimson / amber
+        ((0.12, 0.80, 0.96), (0.62, 0.28, 1.00)), // cyan / violet
+        ((0.98, 0.18, 0.62), (0.20, 0.86, 0.72)), // magenta / teal
+        ((0.38, 0.94, 0.42), (0.14, 0.68, 0.98)), // emerald / sky
+        ((1.00, 0.46, 0.22), (0.90, 0.18, 0.48)), // coral / rose
+    ]
+    let pair = presets[seed % 5]
+    if found.len() == 1 { (found[0], pair.1) } else { pair }
+}
+
+/// Infers byte offsets of `@color` fields packed at the front of `Params` using WGSL uniform alignment.
+/// Stops as soon as an ambiguous control kind (`.Vec`, `.Monitor`, `.Hidden`) appears.
+priv fn infer_color_offsets(v: visuals.Visual) -> Vec<u64> {
+    let offsets: Vec<u64> = []
+    let cursor: u64 = 0
+    for p in v.sliders() {
+        let (align, size): (u64, u64) = match p.control {
+            .Color => (16, 12),
+            .Point => (8, 8),
+            .Knob | .Angle | .Int | .Choice | .Toggle | .Seed => (4, 4),
+            .Vec | .Monitor | .Hidden => return offsets,
+        }
+        let rem = cursor % align
+        if rem != 0 { cursor += align - rem }
+        if p.control == shader.Control.Color { offsets.push(cursor) }
+        cursor += size
+    }
+    offsets
+}
+
+priv fn Stage.palette_from_params(s: Stage, params: [u8]) -> ((f32, f32, f32), (f32, f32, f32)) {
+    let c0 = s.fallback_a
+    let c1 = s.fallback_b
+    if s.color_offsets.len() >= 1 {
+        if read_vec3_color(params, s.color_offsets[0]) is .Some(a) { c0 = a }
+    }
+    if s.color_offsets.len() >= 2 {
+        if read_vec3_color(params, s.color_offsets[1]) is .Some(b) { c1 = b }
+    }
+    (c0, c1)
+}
+
+priv fn sample_spectrum(heard: [f32], x: f32) -> f32 {
+    if heard.len() < visuals.BANDS { return 0.0 }
+    let f = clamp01(x) * (visuals.BANDS - 1).to_f32()
+    let a = f.to_u64()
+    let b = std.num.min(a + 1, visuals.BANDS - 1)
+    clamp01(lerp(heard[a], heard[b], f - a.to_f32()))
+}
+
+priv fn sample_waves(heard: [f32], x: f32) -> (f32, f32) {
+    let base = visuals.BANDS
+    if heard.len() < base + visuals.POINTS * 2 { return (0.0, 0.0) }
+    let f = clamp01(x) * (visuals.POINTS - 1).to_f32()
+    let a = f.to_u64()
+    let b = std.num.min(a + 1, visuals.POINTS - 1)
+    let t = f - a.to_f32()
+    let l = lerp(heard[base + a * 2], heard[base + b * 2], t)
+    let r = lerp(heard[base + a * 2 + 1], heard[base + b * 2 + 1], t)
+    (std.f32.clamp(l, -1.0, 1.0), std.f32.clamp(r, -1.0, 1.0))
+}
+
+priv fn Stage.apply_visual(mut s: Stage, v: visuals.Visual) {
+    let name = v.name()
+    let seed = std.hash.fnv1a(name)
+    let (a, b) = visual_palette(v, seed)
+    s.name = name
+    s.seed = seed
+    s.blurs = v.blurs()
+    s.crisp = v.crisp()
+    s.color_offsets = infer_color_offsets(v)
+    s.fallback_a = a
+    s.fallback_b = b
+    s.each = 0.0
+}
+
+/// Opens a pure-Blood CPU audio-reactive stage at `width` x `height`, initialized to opaque black.
+/// Note: custom WGSL shader code from `v` is NOT executed on CPU; metadata and color params drive the
+/// built-in audio-reactive renderer instead.
+pub fn Stage.open(v: visuals.Visual, width: u64, height: u64) -> Stage fails { NoStage } {
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        fail NoStage { why: "a picture is 1 to 16384 wide and high" }
+    }
+    let out: Vec<u8> = Vec.filled(width * height * 4, 0u8)
+    for i in 0..width * height { out[i * 4 + 3] = 255u8 }
+    let s = Stage {
+        width,
+        height,
+        name: "",
+        seed: 0,
+        blurs: false,
+        crisp: false,
+        color_offsets: [],
+        fallback_a: (0.95, 0.22, 0.28),
+        fallback_b: (0.98, 0.62, 0.18),
+        heard: Vec.with_capacity(visuals.PACKED),
+        out,
+        count: 0,
+        each: 0.0,
+        limit: 0.25,
+        gentle: false,
+    }
+    s.apply_visual(v)
+    s
+}
+
+/// Switches to another visual on the same stage. The previous framebuffer stays so energy fades smoothly.
+pub fn Stage.change(mut s: Stage, v: visuals.Visual) fails { NoStage } {
+    if s.width == 0 || s.height == 0 {
+        fail NoStage { why: "stage is closed" }
+    }
+    s.apply_visual(v)
+}
+
+/// Draws the next BGRA8 frame at `time` seconds from `ear` and `params`.
+/// On Linux, `target` cannot address a Metal GPU texture and is safely ignored (output always goes to
+/// the stage's own buffer readable via `Stage.pixels`).
+/// Returns a heuristic CPU cost estimate in seconds (pure Blood has no `Clock` effect).
+pub fn Stage.draw(mut s: Stage, ear: visuals.Ear, params: [u8], time: f32, target: Option<Thing>) -> f64 fails { NoStage } {
+    let _ = target
+    if s.width == 0 || s.height == 0 || s.out.len() != s.width * s.height * 4 {
+        fail NoStage { why: "stage is closed" }
+    }
+    let area = (s.width * s.height).to_f64()
+    let est = area * EST_SEC_PER_PIXEL
+    if est > s.limit {
+        let ms = (est * 1000.0).to_u64()
+        let lim = (s.limit * 1000.0).to_u64()
+        fail NoStage { why: "too slow: a picture of ${s.width}x${s.height} would take about $ms ms, and $lim is the limit" }
+    }
+
+    ear.pack(mut s.heard)
+    let sig = ear.signals()
+    let (primary, secondary) = s.palette_from_params(params)
+
+    let bass = clamp01(sig.bass)
+    let mid = clamp01(sig.mid)
+    let high = clamp01(sig.high)
+    let loud = clamp01(sig.loudness)
+    let beat = clamp01(std.f32.max(sig.beat, sig.onset * 0.85))
+    let kick = clamp01(sig.kick)
+    let snare = clamp01(sig.snare)
+    let hat = clamp01(sig.hat)
+    let alive = clamp01(sig.alive)
+    let width_sig = clamp01(sig.width)
+    let energy = clamp01(std.f32.max(loud, (bass + mid + high) * 0.45))
+    let t = if time.is_finite() { time } else { 0.0 }
+    let phase = t * 0.9 + sig.flow * 0.65 + (s.seed % 17).to_f32() * 0.37
+
+    let fw = s.width.to_f32()
+    let fh = s.height.to_f32()
+    let aspect = fw / fh
+    let style = s.seed % 3
+    let trail: f32 = if s.blurs { 0.78 } else if s.crisp { 0.55 } else { 0.68 }
+    let bar_gain: f32 = 0.28 + 0.62 * energy + 0.22 * alive
+    let ring_r: f32 = 0.20 + 0.14 * bass + 0.06 * kick + 0.03 * (phase * 0.7).sin()
+    let ring_thick: f32 = 0.012 + 0.016 * beat + 0.008 * snare
+    let wave_amp: f32 = 0.06 + 0.18 * energy + 0.08 * width_sig
+    let glow_scale: f32 = 0.34 + 0.52 * bass + 0.30 * beat + 0.22 * kick + 0.10 * alive
+
+    // Precompute per-column spectrum and waveform samples once per frame.
+    let spec_cols: Vec<f32> = Vec.with_capacity(s.width)
+    let wave_l_cols: Vec<f32> = Vec.with_capacity(s.width)
+    let wave_r_cols: Vec<f32> = Vec.with_capacity(s.width)
+    for x in 0..s.width {
+        let u = (x.to_f32() + 0.5) / fw
+        let spec_x = if style == 1 { (u * 2.0 - 1.0).abs() } else { u }
+        spec_cols.push(sample_spectrum(s.heard, spec_x))
+        let (wl, wr) = sample_waves(s.heard, u)
+        wave_l_cols.push(wl)
+        wave_r_cols.push(wr)
+    }
+
+    let bg_base = add3(scale3(primary, 0.035 + 0.06 * bass), scale3(secondary, 0.025 + 0.04 * mid))
+    let bg_deep: (f32, f32, f32) = (0.02 + 0.02 * alive, 0.018 + 0.016 * high, 0.032 + 0.028 * mid)
+    let white: (f32, f32, f32) = (1.0, 0.96, 0.92)
+    let frame_idx = s.count
+
+    for y in 0..s.height {
+        let v = (y.to_f32() + 0.5) / fh
+        let py = (v - 0.5) * 2.0
+        let bar_floor = 1.0 - v
+        for x in 0..s.width {
+            let u = (x.to_f32() + 0.5) / fw
+            let px = (u - 0.5) * 2.0 * aspect
+            let dist = (px * px + py * py).sqrt()
+            let angle = std.f32.atan2(py, px)
+
+            // Subtle vignette keeping focus near the center.
+            let vig = 1.0 - smoothstep(0.65, 1.85, dist) * 0.58
+            let c = scale3(add3(bg_deep, bg_base), vig)
+
+            // 1. Radial audio-reactive glow with gentle angular modulation.
+            let lobes = 0.82 + 0.18 * (angle * (3.0 + style.to_f32()) + phase).cos()
+            let halo = std.f32.exp(-dist * dist * (3.2 - 1.2 * bass)) * glow_scale * lobes
+            let glow_col = mix3(primary, secondary, clamp01(dist * 0.85 + 0.15 * (angle + phase).sin()))
+            c = add3(c, scale3(glow_col, halo))
+
+            // 2. Central pulse ring modulated by beat/kick and local spectrum/wave energy.
+            let wave_bend = wave_l_cols[x] * 0.045 * (0.3 + alive)
+            let ring_d = (dist - (ring_r + wave_bend)).abs()
+            let ring = 1.0 - smoothstep(0.0, ring_thick, ring_d)
+            let ring_tint = mix3(secondary, white, 0.25 + 0.45 * beat + 0.2 * hat)
+            c = add3(c, scale3(ring_tint, ring * (0.38 + 0.72 * (bass + beat) * 0.65)))
+
+            // 3. Spectrum bars rising from the bottom edge.
+            let sp = spec_cols[x]
+            let bar_h = sp * bar_gain * 0.58
+            if bar_floor <= bar_h && bar_h > 0.002 {
+                let rel = clamp01(bar_floor / bar_h)
+                let bar_col = mix3(primary, secondary, rel * 0.75 + u * 0.25)
+                let bar_boost = 0.45 + 0.65 * rel + 0.25 * high
+                // Crisp bar gaps on wider frames.
+                let gap: f32 = if s.width >= 96 {
+                    let cell = ((u * 64.0) - (u * 64.0).floor())
+                    if cell > 0.82 { 0.35 } else { 1.0 }
+                } else { 1.0 }
+                c = add3(c, scale3(bar_col, bar_boost * gap * (0.55 + 0.45 * sp)))
+            }
+
+            // 4. Stereo waveform ribbons across the center.
+            let wl_y = wave_l_cols[x] * wave_amp
+            let wr_y = wave_r_cols[x] * wave_amp
+            let wl_hit = 1.0 - smoothstep(0.0, 0.032 + 0.015 * snare, (py * 0.5 - wl_y).abs())
+            let wr_hit = 1.0 - smoothstep(0.0, 0.032 + 0.015 * hat, (py * 0.5 - wr_y).abs())
+            let wave_gain = 0.24 + 0.78 * energy + 0.22 * alive
+            c = add3(c, scale3(mix3(primary, white, 0.35), wl_hit * wave_gain * 0.75))
+            c = add3(c, scale3(mix3(secondary, white, 0.35), wr_hit * wave_gain * 0.60))
+
+            // Subtle rotating accent shimmer reacting to highs and time.
+            let sweep = 0.5 + 0.5 * (u * 5.0 - v * 3.0 + phase * 1.4).sin()
+            c = add3(c, scale3(secondary, sweep * (0.018 + 0.06 * high + 0.03 * hat) * vig))
+
+            // Blend with previous frame for smooth motion trails.
+            let idx = (y * s.width + x) * 4
+            let keep = if frame_idx == 0 { 0.0 } else { trail }
+            let prev_b = s.out[idx].to_f32() / 255.0
+            let prev_g = s.out[idx + 1].to_f32() / 255.0
+            let prev_r = s.out[idx + 2].to_f32() / 255.0
+
+            let n = dither(x, y, frame_idx) / 255.0
+            let r = clamp01(std.f32.max(c.0, prev_r * keep) + n)
+            let g = clamp01(std.f32.max(c.1, prev_g * keep) + n)
+            let b = clamp01(std.f32.max(c.2, prev_b * keep) + n)
+
+            // BGRA8 output matching `visuals.metal.Stage.pixels`.
+            s.out[idx] = std.f32.round(b * 255.0).to_u8()
+            s.out[idx + 1] = std.f32.round(g * 255.0).to_u8()
+            s.out[idx + 2] = std.f32.round(r * 255.0).to_u8()
+            s.out[idx + 3] = 255u8
+        }
+    }
+
+    s.count += 1
+    s.each = EST_SEC_PER_PIXEL
+    est
+}
+
+/// Heuristic estimated seconds for rendering a `width` x `height` picture based on the last draw.
+pub fn Stage.guess(s: Stage, width: u64, height: u64) -> f64 {
+    s.each * (width * height).to_f64()
+}
+
+/// Copies the current frame as rows from the top in BGRA8 format (blue, green, red, 255).
+pub fn Stage.pixels(s: Stage, mut out: Vec<u8>) {
+    let size = s.width * s.height * 4
+    if out.len() != size { out = Vec.filled(size, 0u8) }
+    for i in 0..std.num.min(size, s.out.len()) { out[i] = s.out[i] }
+}
+
+/// Releases the stage's framebuffer. Further `draw` calls fail with `NoStage`.
+pub fn Stage.close(move s: Stage) {
+    s.out.clear()
+    s.heard.clear()
+    s.width = 0
+    s.height = 0
+}
