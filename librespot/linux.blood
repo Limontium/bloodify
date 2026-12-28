@@ -1,0 +1,118 @@
+/// Linux layers behind the same `bm_*` C calls in `linux/linux.c`, plus XDG directory helpers.
+namespace librespot
+
+pub layer Web.Linux: Web needs { MacCalls } {
+    fn start(r: Request) -> u64 {
+        let headers: str = ""
+        for h in r.headers {
+            let (name, value) = h
+            headers.push("$name: $value\n")
+        }
+        MacCalls.http_start(r.method, r.url, headers, r.body, r.timeout_ms, if r.gentle { 1 } else { 0 })
+    }
+    fn quiet() -> bool { MacCalls.http_under_way() == 0 }
+    fn going(h: u64) -> Going {
+        match MacCalls.http_state(h) { 0 => .Running, 1 => .Done, _ => .Failed }
+    }
+    fn status(h: u64) -> u32 { MacCalls.http_status(h).to_u32() }
+    fn header(h: u64, name: str) -> str {
+        let b: [u8; 512] = [0; 512]
+        let n = MacCalls.http_header(h, name, mut b)
+        std.text.from_utf8_lossy(b[0..n])
+    }
+    fn take(h: u64, mut out: Vec<u8>, most: u64) -> u64 {
+        let b: [u8; 16384] = [0; 16384]
+        let all: u64 = 0
+        while all < most {
+            let room = std.num.min(most - all, 16384)
+            let n = MacCalls.http_take(h, mut b[0..room])
+            if n == 0 { break }
+            out.push_bytes(b[0..n])
+            all += n
+        }
+        all
+    }
+    fn wait(h: u64, ms: u32) { MacCalls.http_wait(h, ms) }
+    fn why(h: u64) -> str {
+        let b: [u8; 512] = [0; 512]
+        let n = MacCalls.http_why(h, mut b)
+        std.text.from_utf8_lossy(b[0..n])
+    }
+    fn drop(h: u64) { MacCalls.http_drop(h) }
+    fn talk(url: str) -> u64 { MacCalls.ws_start(url) }
+    fn say(h: u64, message: str) { MacCalls.ws_send(h, message) }
+    fn hear(h: u64) -> Option<Vec<u8>> fails { Error } {
+        let n = MacCalls.ws_size(h)
+        if n == -2 { fail .Network { doing: "listening for changes", why: "the line is gone" } }
+        if n < 0 { return .None }
+        let b: Vec<u8> = Vec.filled(n.to_u64(), 0)
+        let got = MacCalls.ws_take(h, mut b)
+        b.truncate(got)
+        .Some(b)
+    }
+    fn silence(h: u64, ask: bool) -> u64 { std.num.max(MacCalls.ws_ping(h, if ask { 1 } else { 0 }), 0).to_u64() }
+    fn hang_up(h: u64) { MacCalls.ws_drop(h) }
+    fn os_version() -> str {
+        let b: [u8; 64] = [0; 64]
+        let n = MacCalls.os_version(mut b)
+        std.text.from_utf8_lossy(b[0..n])
+    }
+}
+
+/// `folder` is made if need be; only files of songs in it are touched. More than `most` bytes are never kept: the songs
+/// used longest ago go first.
+pub layer Disk.Linux(move folder: str, most: u64): Disk needs { MacCalls } {
+    fn open(name: str, afresh: bool) -> u64 { MacCalls.disk_open(folder, name, most, if afresh { 1 } else { 0 }) }
+    fn length(h: u64) -> u64 { MacCalls.disk_length(h) }
+    fn get(h: u64, at: u64, mut out: [u8]) -> bool { MacCalls.disk_get(h, at, mut out) == 1 }
+    fn put(h: u64, at: u64, data: [u8], mark_at: u64, mark: [u8]) -> bool { MacCalls.disk_put(h, at, data, mark_at, mark) == 1 }
+    fn state(h: u64) -> DiskState { match MacCalls.disk_state(h) { 0 => .Ready, 1 => .Busy, _ => .Shut } }
+    fn close(h: u64) { MacCalls.disk_close(h) }
+    fn note(name: str) -> Vec<u8> {
+        let b: Vec<u8> = Vec.filled(65_536, 0)
+        let n = MacCalls.disk_note(folder, name, mut b)
+        b.truncate(n)
+        b
+    }
+    fn put_note(name: str, data: [u8]) { MacCalls.disk_note_put(folder, name, data) }
+    fn size() -> u64 { MacCalls.disk_size(folder) }
+    fn clear() { MacCalls.disk_clear(folder) }
+}
+
+/// An entry in Secret Service (libsecret-1) called `name`, falling back to a mode-0600 file under
+/// `$XDG_DATA_HOME/bloodify/vault/` when no Secret Service daemon is reachable.
+pub layer Vault.Linux(move name: str, quiet: bool): Vault needs { MacCalls } {
+    fn load() -> Option<Vec<u8>> fails { Error } {
+        let b: Vec<u8> = Vec.filled(16384, 0)
+        let n: u64 = 0
+        let r = MacCalls.key_get(name, "spotify", mut b, mut n, if quiet { 1 } else { 0 })
+        if r == KEY_NOT_FOUND { return .None }
+        if r != 0 { fail .Keychain { doing: "reading our sign-in", status: r } }
+        b.truncate(n)
+        .Some(b)
+    }
+    fn save(secret: [u8]) fails { Error } {
+        let r = MacCalls.key_set(name, "spotify", secret, if quiet { 1 } else { 0 })
+        if r != 0 { fail .Keychain { doing: "keeping our sign-in", status: r } }
+    }
+    fn erase() fails { Error } {
+        let r = MacCalls.key_delete(name, "spotify", if quiet { 1 } else { 0 })
+        if r != 0 && r != KEY_NOT_FOUND { fail .Keychain { doing: "removing our sign-in", status: r } }
+    }
+}
+
+pub fn xdg_data_dir() -> str needs { std.sys.Env } {
+    let x = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? ""
+    if !x.is_empty() { return "$x/bloodify" }
+    let h = std.sys.Env.var_non_empty("HOME") ?? ""
+    if !h.is_empty() { return "$h/.local/share/bloodify" }
+    "/tmp/bloodify"
+}
+
+pub fn xdg_cache_dir() -> str needs { std.sys.Env } {
+    let x = std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? ""
+    if !x.is_empty() { return "$x/bloodify" }
+    let h = std.sys.Env.var_non_empty("HOME") ?? ""
+    if !h.is_empty() { return "$h/.cache/bloodify" }
+    "/tmp/bloodify/cache"
+}
