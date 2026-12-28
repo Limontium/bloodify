@@ -970,7 +970,7 @@ static gboolean mpris_emit_changed_cb(gpointer user_data) {
     (void)g_dbus_connection_emit_signal(
         conn, NULL, "/org/mpris/MediaPlayer2",
         "org.freedesktop.DBus.Properties", "PropertiesChanged",
-        g_variant_new("(sa{sv}as)", "org.mpris.MediaPlayer2.Player", &changed, invalidated),
+        g_variant_new("(sa{sv}^as)", "org.mpris.MediaPlayer2.Player", &changed, invalidated),
         NULL);
 
     g_object_unref(conn);
