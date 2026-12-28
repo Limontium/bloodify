@@ -1,0 +1,139 @@
+namespace visuals.linux
+
+priv fn simple_visual(source: str) -> visuals.Visual fails { visuals.Problem } {
+    visuals.Visual.read(source)?
+}
+
+priv fn draw_once(v: visuals.Visual, ear: visuals.Ear, w: u64, h: u64, time: f32) -> Vec<u8> fails { NoStage, visuals.Problem } {
+    let s = Stage.open(v, w, h)?
+    defer Stage.close(move s)
+    let params = v.pack([], [], ear.signals())?
+    let _ = s.draw(ear, params, time, .None)?
+    let out: Vec<u8> = []
+    s.pixels(mut out)
+    out
+}
+
+priv fn avg_luma(bgra: [u8]) -> f64 {
+    let n = bgra.len() / 4
+    if n == 0 { return 0.0 }
+    let sum: f64 = 0.0
+    for i in 0..n {
+        sum += bgra[i * 4].to_f64() * 0.114 + bgra[i * 4 + 1].to_f64() * 0.587 + bgra[i * 4 + 2].to_f64() * 0.299
+    }
+    sum / n.to_f64()
+}
+
+priv fn count_diff(a: [u8], b: [u8]) -> u64 {
+    let n = std.num.min(a.len(), b.len())
+    let d: u64 = 0
+    for i in 0..n { if a[i] != b[i] { d += 1 } }
+    d
+}
+
+test "Stage.open validates bounds" {
+    let v = simple_visual("fn shade(uv: vec2f, px: vec2f) -> vec4f { return vec4f(1.0); }")?
+    for (w, h) in [(0u64, 10u64), (10u64, 0u64), (16385u64, 64u64), (64u64, 16385u64)] {
+        match try Stage.open(v, w, h) {
+            .Err(e) => assert e.why != ""
+            .Ok(s) => {
+                Stage.close(move s)
+                assert false
+            }
+        }
+    }
+    let ok = Stage.open(v, 64, 36)?
+    assert ok.width == 64 && ok.height == 36
+    assert ok.limit > 0.0
+    Stage.close(move ok)
+}
+
+test "Stage.draw is deterministic, non-black, and reacts to audio vs silence" {
+    let looks = visuals.looks()
+    let v = simple_visual(looks[0].source)?
+    let silent = visuals.Ear.new()
+    let loud = visuals.Ear.new()
+    loud.hear(visuals.songs.tone(110.0, 1.5, 0.5, 1.0))
+
+    let a = draw_once(v, silent, 96, 54, 0.5)?
+    let b = draw_once(v, silent, 96, 54, 0.5)?
+    let c = draw_once(v, loud, 96, 54, 0.5)?
+    let d = draw_once(v, loud, 96, 54, 2.0)?
+
+    assert a.len() == 96 * 54 * 4
+    assert count_diff(a, b) == 0
+    assert avg_luma(a) > 2.0
+    assert avg_luma(c) > avg_luma(a)
+    assert count_diff(a, c) > 500
+    assert count_diff(c, d) > 500
+}
+
+test "Stage.pixels writes opaque BGRA8 rows matching configured size and color params" {
+    let src: str = "// @shader name(\"RedBox\")
+struct Params {
+  // @color default(#ff0000) label(\"Primary\")
+  ink: vec3f,
+}
+fn shade(uv: vec2f, px: vec2f) -> vec4f { return vec4f(params.ink, 1.0); }
+"
+    let v = simple_visual(src)?
+    let ear = visuals.Ear.new()
+    ear.hear(visuals.songs.tone(220.0, 1.0, 0.4, 1.0))
+    let s = Stage.open(v, 48, 32)?
+    defer Stage.close(move s)
+    let params = v.pack([], [], ear.signals())?
+    let took = s.draw(ear, params, 0.25, .Some(Thing.from_raw(0)))?
+    assert took > 0.0
+
+    let buf: Vec<u8> = [1u8, 2u8]
+    s.pixels(mut buf)
+    assert buf.len() == 48 * 32 * 4
+    let r_sum: u64 = 0
+    let b_sum: u64 = 0
+    for i in 0u64..48 * 32 {
+        assert buf[i * 4 + 3] == 255u8
+        b_sum += buf[i * 4].to_u64()
+        r_sum += buf[i * 4 + 2].to_u64()
+    }
+    // Red primary should dominate blue in BGRA layout (B at +0, G at +1, R at +2, A at +3).
+    assert r_sum > b_sum * 2
+}
+
+test "Stage.change switches visual and Stage.guess scales with pixel area" {
+    let looks = visuals.looks()
+    assert looks.len() >= 2
+    let v0 = simple_visual(looks[0].source)?
+    let v1 = simple_visual(looks[1].source)?
+    let ear = visuals.Ear.new()
+    ear.hear(visuals.songs.clicks(120.0, 2.0, 0.0, 0.8))
+
+    let s = Stage.open(v0, 64, 36)?
+    defer Stage.close(move s)
+    assert s.guess(64, 36) == 0.0
+    let _ = s.draw(ear, v0.pack([], [], ear.signals())?, 0.5, .None)?
+    let g_small = s.guess(64, 36)
+    let g_large = s.guess(128, 72)
+    assert g_small > 0.0
+    assert g_large > g_small * 3.9 && g_large < g_small * 4.1
+
+    let f0: Vec<u8> = []
+    s.pixels(mut f0)
+    s.change(v1)?
+    assert s.guess(64, 36) == 0.0
+    let _ = s.draw(ear, v1.pack([], [], ear.signals())?, 0.6, .None)?
+    let f1: Vec<u8> = []
+    s.pixels(mut f1)
+    assert count_diff(f0, f1) > 100
+}
+
+test "Stage.draw enforces limit and Stage.close releases buffer" {
+    let v = simple_visual("fn shade(uv: vec2f, px: vec2f) -> vec4f { return vec4f(1.0); }")?
+    let s = Stage.open(v, 64, 36)?
+    s.limit = 0.0000001
+    let ear = visuals.Ear.new()
+    match try s.draw(ear, v.pack([], [], ear.signals())?, 0.0, .None) {
+        .Err(e) => assert e.why.contains("too slow")
+        .Ok(_) => assert false
+    }
+    Stage.close(move s)
+}

@@ -1,0 +1,9 @@
+/// `visuals.linux`: pure-Blood CPU audio-reactive visualizer stage matching `visuals.metal`'s API surface.
+Package {
+    name: "visuals.linux"
+    deps: [
+        Dep { name: "visuals" },
+        Dep { name: "shader", source: .Blood },
+    ]
+    caps: []
+}
