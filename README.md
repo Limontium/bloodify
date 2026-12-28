@@ -8,28 +8,6 @@ It is written in [Blood](https://blood-lang.org), including the Spotify connecti
 
 > **Unofficial.** Bloodify is not made by, for or with Spotify. It talks to Spotify the way its own apps do, not through a public interface for players. That may break Spotify's terms, it can stop working any day, and what Spotify does with an account that uses it is up to them. Use it at your own risk.
 
-## Linux (this fork)
-
-This fork is a Linux port of [awesamarth/bloodify](https://github.com/awesamarth/bloodify), the original Mac app. All credit for Bloodify itself goes to the upstream project; this fork only adds the Linux platform layer beside the Mac one. It is MIT-licensed, like upstream (see [LICENSE](LICENSE)).
-
-Measured on Arch Linux on a laptop with 4 GB of RAM:
-
-| | |
-| --- | --- |
-| Binary | 6.7 MiB |
-| Whole bundle | 7.4 MB |
-| Memory (RSS), window open | 16 MB |
-| Memory (RSS), playing a local file | 40 MB |
-
-To build and run it, follow [docs/linux.md](docs/linux.md) (Arch quickstart included). Release notes for the first Linux build: [docs/release-notes-linux-v0.1.md](docs/release-notes-linux-v0.1.md).
-
-Honest limits, for now:
-
-- Spotify playback needs Spotify Premium, and it has not yet been tested on Linux with a real account. Local files play without an account.
-- This is an unofficial client. It may break Spotify's terms and can stop working any day; use it at your own risk.
-- Linux UI icons are drawn as vector shapes via `ui.canvas` (no reliance on system icon fonts), shortcuts render as `Ctrl+` / `F11` / `Del` instead of macOS glyphs, and persisted `"On This Mac"` local-playlist names migrate to `"On This Computer"` on load without losing tracks. Live visual verification on Arch Linux is still pending.
-- CPU visualizer window upload and MPRIS2 D-Bus media keys/metadata (via GDBus/`gio-2.0`) are implemented, pending live verification on a desktop session.
-
 ## What you need
 
 - A Mac with Apple silicon (M1 or later). It does not run on Intel Macs.
@@ -59,6 +37,10 @@ It needs Premium, takes some more memory, and Spotify may refuse single accounts
 From then on it opens like any other app. After an update, macOS will ask for step 3 again, and once whether Bloodify may use its entry in your Keychain. Choose **Always Allow**.
 
 To check the download: `shasum -a 256 -c Bloodify-0.2.2-arm64.dmg.sha256`
+
+### On Linux
+
+It runs on Linux too, but there is no download yet: [app/bloodify/linux](app/bloodify/linux/README.md) tells how to build it, and what is missing there.
 
 ## What it does
 

@@ -2,12 +2,8 @@
 # Builds out/bloodify-linux/: release binary, fonts, license notices, and optional icon/desktop files.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if [ -f env-linux.sh ]; then
-  # shellcheck disable=SC1091
-  source env-linux.sh
-else
-  export PATH="$HOME/.blood/bin:$PATH"
-fi
+# shellcheck disable=SC1091
+source env-linux.sh
 
 new="out/.bloodify-linux"
 out="out/bloodify-linux"
@@ -35,17 +31,7 @@ echo "Building NOTICES.txt..."
   done
 } > "$new/NOTICES.txt"
 
-if [ -f packaging/bloodify.png ]; then
-  cp packaging/bloodify.png "$new/bloodify.png"
-else
-  echo "warning: packaging/bloodify.png not found; omitting bloodify.png" >&2
-fi
-
-if [ -f packaging/bloodify.desktop ]; then
-  cp packaging/bloodify.desktop "$new/bloodify.desktop"
-else
-  echo "warning: packaging/bloodify.desktop not found; omitting bloodify.desktop" >&2
-fi
+cp app/bloodify/linux/bloodify.png app/bloodify/linux/bloodify.desktop "$new/"
 
 if [ -d "$out" ]; then
   mv "$out" "$old"

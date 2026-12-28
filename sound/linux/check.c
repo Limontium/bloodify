@@ -862,7 +862,7 @@ static void test_unsupported_and_missing(void) {
     rc = sm_file_open((const uint8_t *)p, strlen(p), &info, &f);
     CHECK(rc != 0 && rc != SM_NO_ENTRY);
 
-    // AIFF (unsupported on Linux spike)
+    // AIFF, which is not read here
     make_tmp(p, sizeof p, "fake.aiff");
     const uint8_t aiff[] = {
         'F','O','R','M', 0,0,0,0x20, 'A','I','F','F', 'C','O','M','M', 0,0,0,0x12, 0,0x02
