@@ -1,0 +1,110 @@
+/// Self-contained Linux audio FFI tests (no ffmpeg or audio hardware required).
+namespace sound
+
+priv fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+}
+
+priv fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 24) & 0xFF).to_u8())
+}
+
+priv fn push_bytes(mut out: Vec<u8>, s: [u8]) {
+    for b in s { out.push(b) }
+}
+
+priv fn make_wav_s16(rate: u32, channels: u16, frames: u64) -> Vec<u8> {
+    let ba: u16 = channels * 2
+    let data_bytes: u32 = (frames * ba.to_u64()).to_u32()
+    let out: Vec<u8> = []
+    push_bytes(mut out, b"RIFF")
+    push_u32_le(mut out, 36 + data_bytes)
+    push_bytes(mut out, b"WAVEfmt ")
+    push_u32_le(mut out, 16)
+    push_u16_le(mut out, 1) // PCM
+    push_u16_le(mut out, channels)
+    push_u32_le(mut out, rate)
+    push_u32_le(mut out, rate * ba.to_u32())
+    push_u16_le(mut out, ba)
+    push_u16_le(mut out, 16)
+    push_bytes(mut out, b"data")
+    push_u32_le(mut out, data_bytes)
+    for i in 0..frames {
+        let s: i32 = ((i % 100).to_i32() - 50) * 300
+        let u: u16 = s.to_u16()
+        for _ in 0..channels.to_u64() { push_u16_le(mut out, u) }
+    }
+    out
+}
+
+priv fn open_err(path: str) -> Option<Error> needs { Mac } {
+    try {
+        let f = File.open(path)?
+        f.close()
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+test "linux: WAV decode, resampling, and exact seek through Blood FFI" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("sound-linux")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+
+        let p44 = dir.join("s16_44.wav")?
+        std.sys.Fs.write(p44, make_wav_s16(44_100, 2, 1000))?
+        let f = File.open(p44)?
+        defer f.close()
+        assert f.format() == .Wav && f.rate() == 44_100.0 && f.channels() == 2 && f.bits() == 16
+        assert f.length() == 1000
+        let all: Vec<f32> = Vec.filled(2000, 0.0)
+        assert f.read(mut all)? == 1000
+        assert f.position() == 1000
+        f.seek(333)?
+        let sub: Vec<f32> = Vec.filled(200, 0.0)
+        assert f.read(mut sub)? == 100
+        assert same_bits(sub, all[666..866])
+
+        let p48 = dir.join("s16_48.wav")?
+        std.sys.Fs.write(p48, make_wav_s16(48_000, 1, 4800))?
+        let f48 = File.open(p48)?
+        defer f48.close()
+        assert f48.format() == .Wav && f48.rate() == 48_000.0 && f48.channels() == 1
+        let seq: Vec<f32> = Vec.filled(f48.length() * 2, 0.0)
+        let got48 = f48.read(mut seq)?
+        assert got48 == f48.length()
+        f48.seek(1234)?
+        let part: Vec<f32> = Vec.filled(200, 0.0)
+        assert f48.read(mut part)? == 100
+        assert same_bits(part, seq[2468..2668])
+    }
+}
+
+test "linux: missing and unsupported files report honest errors" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("sound-linux-err")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+
+        assert open_err(dir.join("absent.wav")?) is .Some(.Missing)
+        let bad = dir.join("fake.mp3")?
+        std.sys.write_text(bad, "not audio")?
+        assert open_err(bad) is .Some(.NotSound)
+        let empty = dir.join("empty.wav")?
+        std.sys.write_text(empty, "")?
+        assert open_err(empty) is .Some(.NotSound)
+    }
+}
+
+test "linux: process tap reports honest ENOSYS for real pid" {
+    provide { Mac } {
+        let t = Tap.open(1234)?
+        defer t.close()
+        let st = t.state()
+        assert !st.open && st.error == 38
+    }
+}
