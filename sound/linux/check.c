@@ -602,6 +602,242 @@ static void test_flac_formats(void) {
     printf("  FLAC tests passed\n");
 }
 
+// ---- MP3 test fixture ----
+// 0.5s 440Hz sine, stereo 44100Hz, 64kbps (4388 bytes, ~0.548s with encoder padding)
+// Generated with:
+//   ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=0.5" \
+//     -ac 2 -codec:a libmp3lame -b:a 64k -write_xing 0 -id3v2_version 0 tone.mp3
+static const char MP3_FIXTURE_B64[] =
+    "//tQZAAAAY8HU9UwIAwAAA0goAABC4CtNznFAAAAADSDAAAAAABYuVtIASxLM4zgQAQBoTH7tv3B"
+    "8+CAIAhrB/UCAIHJcHw/iAEIOO7+jz/Kef5T39AAGYACGEGEAABhsjGIfUkYYvwC9DH5+N3FEKgA"
+    "6UHHxPLAhspj8OGGw453XW2AaAJ8AKIIG78BYQINoNv+IICsBSFUG3/xEkQ+FYhHv/4qkQ+HxCPR"
+    "7/UDQlCQNCAMAQBcwBgFzBQBjAgKRgPg9G17oWapBi5jJB9mFv/7UmQPDfGtCMYPeAAEAAANIOAA"
+    "AQbcIRQN+2JAAAA0gAAABMD+YJYMhgsgrGDGCMYCIB09fpef/t6wwkOYgJGZnpukkYk49pv+elm+"
+    "WPeYlgUhwbOZ6imaHhmrqYyKrUl+AOAP57pGu6vfi/96Uq/7PoogDERYxQlMlRDTJkwMsIAMXEQF"
+    "jFnwfQwLgCBM+SMAHNKcNpNM4JXtLQ5+V+S8n+v/////WkQYmImbHBu8aYlw7RwV9cG/wO4YmoT5"
+    "wjIZ4jGZn5mTwYsLLXllcE2///tSZC8N8aUHxYt/0JAAAA0gAAABBrghFA37YkAAADSAAAAEZ93b"
+    "9H9en/2f6tdldSAMQFzFSQyJHNJnDAwgg0xYtBvMVkCATArwIQzBcwoI0xk28gz4Zesus9/L/R5B"
+    "K8xQOM5NTeoQxNRxzhW4hOCMckxOgmjhWUztHMwPjL3sxUZXRK7AOfcz7un+Kf7k/+/6P+ogDERY"
+    "xInMhSDRKEwLkIWMVOQwjFKwgwwKQCLMmaAQ01JY3EUzwVX0ttHf3+p3a/9n+r///9CSBlxpumD/"
+    "+1JkUA3xdgjFi3/QkAAADSAAAAEGqCEUDftiQAAANIAAAAR/f5idDYHD/sEcJQ2hifhKnDMRnSQZ"
+    "egmWPxiQwuuUVwTb93q//36+tP7ez+nUIAxAXMTJjHks0GiMCuCIzFEURMxOwIXMCbAjjGHwUWNU"
+    "TN3ANCCV7PWX/v9Xijv0f///6UzzIBDYpT2ZDEXFnN5S0k3ZRazEYB4PnTNe9NE2NDvMWTa5Tgmc"
+    "+V9rPf////0VMPFjECkxtMM6pzApQiwxM5FaMStCIDAkAJMx4v/7UmR0j/GvCEWLf9CQAAANIAAA"
+    "AQaAIRQNe2JAAAA0gAAABAhk7UD87OANX07ax/VryP/1///+n/qTwMmDNkgPffMRoVI3s6sjeCFW"
+    "MR0HU+lA1jw0LcznAxBJr9JmCaPt+/s//q///9GlQAw4XMPKDGE0zeqMCYCNTEi0Z8xGoIrMCFAl"
+    "jAnDnjuNP3Y4wFmz1nv0q8en0f3/6isAkwKgDDBbA5MLQJAxtx5TuY71O1EesxuAsDu4M1FnM6Yj"
+    "NbcxktVJDYQOS/r87b/uP+m9//tSZJYN8aAIRYt/0JAAAA0gAAABBcwfFg17QkAAADSAAAAE+xlW"
+    "6ZMkUf6mX8tT69K1TEFNRQBAABBi0dGKiyY5TBmabmCBh7BjoDxAY4aHjGBwAi5ibQZlPKkP9nOc"
+    "RGhTyy6yPQGmZTLVFmLqI+xqhHrTFDVpG3yHiyxd/dgZhpocqHi00MVOASj97cwkoJUM9FSODO5A"
+    "l4wksDjP6rjbo41GJNG+DIkJFd9JXUB9rbqd9gPuKUnFLZjlDCz8yUYOPPCrWtlIwsPXPEB7zjT/"
+    "+1Jkuw/xkgjFg3/IkAAADSAAAAEGECEWDXtCQAAANIAAAAQq17hKpTXj1TAQAFUwD0B8MBMA0TAg"
+    "waIwUAUXMjRnlzIkBP8wREF6MAhxaeOOMzr4I3EaFh1tpDfwRU1bR42nopwb/c6sM05JloFGBdjj"
+    "iw8SlrD6iD740pJp1AJx05eTYm0PiRsaIHHBoZ/VQYSiEVme5IepniYRuYSgBrH91ZtceaZFGg/p"
+    "j6KiY+8or4Ya3nv+8/Xfrf/9/PL9fXzFFF4xsWZTaaUEgKRWZf/7UmTgDfGICMWLf8iQAAANIAAA"
+    "AQhwWRAPbEaAAAA0gAAABPYtLa7Ek1sTK6hAl1SlTEEASAAYYzIxi41mO1sZmt5gf4kAY5NGRGN5"
+    "iNhgaQKeSvBFEG+kRzDKbAIjQs3sivDziWOlRZt8kLryKWdqwLNhNKgs9pwy8XVyb05U1ffPPpFG"
+    "CIVlQg5NHCThDo/2ZMlYf4/nfpD86IKMlcMs/qmNojjR4szr+MaRkT30ldQH2HMgKUPvEkWSvIMF"
+    "UPAo4ZyTT0o8SJbisUQMH4MX//tSZPoK8m4Iw7Of0JQAAA0gAAABCnAjDA3/YkAAADSAAAAEMQdv"
+    "PNijWOVMQU1FMy4xMDBVVVUAAOEBUwxgnMVPjGnMzXyMCSDCzEZ1/0xEYL/MB1A3BDNFqZzBJ32Q"
+    "C5Ikwqz1TZKxb0Y0l5Lo1BQXO1KaiBvFvamgrxn/ogIFAfGCQAEYQ4GZh/BFGS6Oif4HI5+vjvmS"
+    "0F8b7UZmdHmQkYYzgJhUjpePvMV9EUjLN8ibo5aXGoGrdeWn4oL5MThp7BoiA4US17mjMQqQ4cD/"
+    "+1Jk/4/y4RrCg/sRsAAADSAAAAEKzFUMDf9iQAAANIAAAARVbN5wiUcdIDGJEMUG0xeujKF3MDNE"
+    "ljF8I8oxcMSEMCeBWzCoQBThwIoc4nmxBY0NN7R3sz6lJVPrkkTq2xaEeSiFwWVlTcmVQit8UrCI"
+    "YUaEHaszUdIRSXMAqAAwEBZmBPAGhglIEeYV0DwGkMnUxo1APgYVuBnnIFsZ0UxklSmNpYYWKiGb"
+    "wSupmcrv0eRBuz7nRBt1cwP+q3P6mcgM88bs5TBqHar/25qzXf/7UmT7jfKqCMMzn9iQAAANIAAA"
+    "AQnoIwwN+2JAAAA0gAAABHNhGnlaTu+Tvb7k6gAAkBRXDEg5MOlwxAoTHNIMCaEDTEoX6cxHwP9M"
+    "BxBMDE3c0UDNwBzhzY1UAIg17p2+EHF1vQInIxUhuh4VdBsetbTuogKGiAw7FIqhkwSWfDimKFQg"
+    "+evJtRCIMiOoBHQc+G6jJ8CwZC4n58DT6nteKeZCQRh68Gai8mWPBjvGYKdq2ROpXIDyF8q2Uw5a"
+    "MkLi1zRddrCZFpEcyNtciH3R//tSZPmI8jYIxMt/0JAAAA0gAAABC0RXDC9wRtAAADSAAAAENSOF"
+    "g724DcYU6ToAjFpEMQG0xGvDHF9MCXEqDEmpEgxHUSWMBkBYzJpA1QQOFBDnjc2QDIhZzZFYD7LN"
+    "VIthRy6q1aHLESXKh8VNqadF2UVtcVDowUexl0Uz6LWRhgHQAmNAbZgXgBMYK2A9mGUA0RqcZloa"
+    "jADdGGQgZZ0pkGgF8ZJYZi6vGDjMX3dCP1K5lqWRFfD86fksBH3mW1O6HO3PsIXSKr7282hm4Kb/"
+    "+1Jk/4/yjAlDA5/YkAAADSAAAAEL2FcKD/BGyAAANIAAAATkZeb06zpYnAZXyLRH8ez39mQ9wPfl"
+    "AAAiVVYMNC0wiTDByLMNyAwFYOXML3cGTC3A4kwC8EONDtN+LDYJ9TASOJgr3UV/DW//f9/98+5B"
+    "TBkjuUSU9ajC1CoyyH3jw+CB29Qyx6JRpHF2sYFn5Nm0mYBmAIEQF6YFGAJmCXAKRhY4JaaTQScm"
+    "j6gophXwE8cdU5mtRmNFMYdmJgMroyPHEK+iujsqt509T7GH9v/7UmT9iPLnCMPLn9iQAAANIAAA"
+    "AQnUIw6t+2JAAAA0gAAABEcBO5Y7ffodxdk5Bx9bpaCdvYQG+x+aWa33thr91H3W2jFJCMMG0wmv"
+    "jDmBMBbEtDDGpJwwv8SiMAeBazPpg1weExI6AbCM0mGnNk9gLz7HNQ9Lbzby9UtZU5VVUgVNi7gV"
+    "FESdebGjip1jpyfwyBWJY0gIwIgCRYIYDB4GHKBOZDwVh8bq/Hu8GAZC4M56ToaM7GOvZg3IFjxZ"
+    "ccBhD7/q8fX7Y9WG/zI1D7aG//tSZP4P8pMIwwuf2JQAAA0gAAABDKj3CA/wZsgAADSAAAAES1Ji"
+    "iLwlQtpZCq0XbeKk6jAMAE8wB0CAMASA3TAFQbwwEQVlMKVp0zCeBVEVBpDWbk3MvJ0A70QDPImI"
+    "WpSa/gSStGrYr6LJlOPq9MZq3M4tb7jq7+6cn0eaWc5/+5Y7buVv5sq4z+9vvjyrBjcMAZghFLOY"
+    "CIwssCdNKCE2zSDwLswr4B6A4umwMxqEDEyoAwPMwHlcMcGuWDqtka/zJe10HonTr20UYb87HPn/"
+    "+1Jk+Ijy1Q/ES5/QkAAADSAAAAELoFkKD/BGyAAANIAAAARdPoafnut3jDjfx52X277MiSX+2f/p"
+    "jdE03EAAgw6NDBhbMAqQGVEwAsQiMEcgRjBCxBQwA8FBNGijUiIO7wkVHq0oDnyo7wXZn61rH4u5"
+    "detlKlrU/Mi9h465vVeOHKhR+xgRVeuKskzHAdMxgQmppzEDmFlAIhpRIQsaQkA1GFfgM4HFEkBl"
+    "xPAYdVIBEyBoWAycahTMFrRvvqN5zp9anMffbOs6T2HW6rOSv//7UmTzDvKRCMMDn9iQAAANIAAA"
+    "AQkkVw4vbEaAAAA0gAAABG3eX4k0T/rTevK1Wv8zjZIn4fpPz3dqAIwH4A6GgB0wJME1MFTBMTCK"
+    "xAkwzp6VMMKEOTCUwUcwTMCpMBxAvTAhQJMwJcAYDAKMDACiYjJOZiCcDdgBKAIoexEoAna4hKIR"
+    "bwQEhwupwpahTnmVlgEG3Lu6srRsj2v2tP7iAIAHo/Ho+Hw+FwmAAABeww4HmnK/x4yfuh//PDuz"
+    "YRd0Uvf8xME7MtgTv/5tRoAE//tSZPuP8uMawoP7EbIAAA0gAAABC1RVCg5+okgAADSAAAAEmjSw"
+    "zWv//mdCiw0w48DG4jNT1X//x4YFQIQHEgi861N9am///0cy9EEsHQ0iuWrWWsv///7cYsZyyx5w"
+    "Vkd/+AMCIDoXncpMQU1FMy4xMDCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr/"
+    "+1Jk9o3ydgjDk5/YkAAADSAAAAELUFUKDn6iSAAANIAAAASqqqqqqqqqqkxBTUUzLjEwMKqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqv/7UmT4AAMzF8ONfGAAAAANIKAA"
+    "AQ7Eq2G5vRAYAAA0gwAAAKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqq//tSZKkP8AAAaQcAAAgAAA0g4AABAAABpAAAACAAADSAAAAEqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=";
+
+static int b64_val(unsigned char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+static size_t b64_decode(const char *src, uint8_t *out, size_t cap) {
+    size_t n = 0;
+    uint32_t buf = 0;
+    int bits = 0;
+    for (const char *p = src; *p; p++) {
+        if (*p == '=') break;
+        int v = b64_val((unsigned char)*p);
+        CHECK(v >= 0);
+        buf = (buf << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            CHECK(n < cap);
+            out[n++] = (uint8_t)((buf >> bits) & 0xFF);
+        }
+    }
+    return n;
+}
+
+static float max_abs_f32(const float *x, size_t n) {
+    float m = 0.0f;
+    for (size_t i = 0; i < n; i++) {
+        float a = fabsf(x[i]);
+        if (a > m) m = a;
+    }
+    return m;
+}
+
+static void test_mp3_formats(void) {
+    uint8_t mp3[4600];
+    size_t mp3_len = b64_decode(MP3_FIXTURE_B64, mp3, sizeof mp3);
+    CHECK(mp3_len == 4388);
+
+    char p[256];
+    make_tmp(p, sizeof p, "tone.mp3");
+    write_file(p, mp3, mp3_len);
+
+    struct sm_file_info info;
+    struct sm_file *f = NULL;
+    CHECK(sm_file_open((const uint8_t *)p, strlen(p), &info, &f) == 0);
+    CHECK(info.format == 0x2E6D7033u); // '.mp3'
+    CHECK(info.rate == 44100.0);
+    CHECK(info.channels == 2);
+    CHECK(info.bits == 0);
+    CHECK(info.bit_rate >= 48000 && info.bit_rate <= 80000);
+    CHECK(info.frames >= 22000 && info.frames <= 26000);
+
+    size_t total_floats = (size_t)info.frames * 2;
+    float *all = calloc(total_floats, sizeof(float));
+    CHECK(all != NULL);
+    int64_t total_got = 0;
+    while ((size_t)total_got < info.frames) {
+        size_t chunk = (size_t)info.frames - (size_t)total_got;
+        if (chunk > 4096) chunk = 4096;
+        int64_t got = sm_file_read(f, all + total_got * 2, chunk * 2);
+        CHECK(got >= 0);
+        if (got == 0) break;
+        total_got += got;
+    }
+    CHECK(total_got == (int64_t)info.frames);
+    float eof_buf[16];
+    CHECK(sm_file_read(f, eof_buf, 16) == 0);
+    CHECK(max_abs_f32(all, total_floats) > 0.05f);
+
+    // Seek to ~half -> non-silent and matches sequential decode
+    uint64_t mid = info.frames / 2;
+    CHECK(sm_file_seek(f, mid) == 0);
+    float half[2000];
+    CHECK(sm_file_read(f, half, 2000) == 1000);
+    CHECK(max_abs_f32(half, 2000) > 0.05f);
+    CHECK(memcmp(half, all + mid * 2, 2000 * sizeof(float)) == 0);
+
+    // Seek to 0 -> re-reads bit-for-bit identical
+    CHECK(sm_file_seek(f, 0) == 0);
+    float *again = calloc(total_floats, sizeof(float));
+    CHECK(again != NULL);
+    CHECK(sm_file_read(f, again, total_floats) == (int64_t)info.frames);
+    CHECK(memcmp(again, all, total_floats * sizeof(float)) == 0);
+    free(again);
+    sm_file_close(f);
+
+    // ID3v2.3 tag prefix (syncsafe size 16 bytes)
+    uint8_t id3v23[10 + 16];
+    memset(id3v23, 0, sizeof id3v23);
+    memcpy(id3v23, "ID3\x03\x00\x00\x00\x00\x00\x10", 10);
+    uint8_t *with_v23 = malloc(sizeof id3v23 + mp3_len);
+    CHECK(with_v23 != NULL);
+    memcpy(with_v23, id3v23, sizeof id3v23);
+    memcpy(with_v23 + sizeof id3v23, mp3, mp3_len);
+    make_tmp(p, sizeof p, "tone_id3v23.mp3");
+    write_file(p, with_v23, sizeof id3v23 + mp3_len);
+    free(with_v23);
+
+    CHECK(sm_file_open((const uint8_t *)p, strlen(p), &info, &f) == 0);
+    CHECK(info.format == 0x2E6D7033u && info.frames == (uint64_t)total_got);
+    float *v23_pcm = calloc(total_floats, sizeof(float));
+    CHECK(v23_pcm != NULL);
+    CHECK(sm_file_read(f, v23_pcm, total_floats) == total_got);
+    CHECK(memcmp(v23_pcm, all, total_floats * sizeof(float)) == 0);
+    free(v23_pcm);
+    sm_file_close(f);
+
+    // ID3v2.4 tag prefix with footer flag (0x10) + 10-byte footer
+    uint8_t id3v24[10 + 16 + 10];
+    memset(id3v24, 0, sizeof id3v24);
+    memcpy(id3v24, "ID3\x04\x00\x10\x00\x00\x00\x10", 10);
+    memcpy(id3v24 + 10 + 16, "3DI\x04\x00\x10\x00\x00\x00\x10", 10);
+    uint8_t *with_v24 = malloc(sizeof id3v24 + mp3_len);
+    CHECK(with_v24 != NULL);
+    memcpy(with_v24, id3v24, sizeof id3v24);
+    memcpy(with_v24 + sizeof id3v24, mp3, mp3_len);
+    make_tmp(p, sizeof p, "tone_id3v24f.mp3");
+    write_file(p, with_v24, sizeof id3v24 + mp3_len);
+    free(with_v24);
+
+    CHECK(sm_file_open((const uint8_t *)p, strlen(p), &info, &f) == 0);
+    CHECK(info.format == 0x2E6D7033u && info.frames == (uint64_t)total_got);
+    float *v24_pcm = calloc(total_floats, sizeof(float));
+    CHECK(v24_pcm != NULL);
+    CHECK(sm_file_read(f, v24_pcm, total_floats) == total_got);
+    CHECK(memcmp(v24_pcm, all, total_floats * sizeof(float)) == 0);
+    free(v24_pcm);
+    sm_file_close(f);
+
+    // Valid ID3v2 header followed by garbage -> honest non-zero error
+    uint8_t bad_id3[10 + 16 + 64];
+    memset(bad_id3, 'x', sizeof bad_id3);
+    memcpy(bad_id3, "ID3\x03\x00\x00\x00\x00\x00\x10", 10);
+    make_tmp(p, sizeof p, "bad_id3.mp3");
+    write_file(p, bad_id3, sizeof bad_id3);
+    int32_t rc = sm_file_open((const uint8_t *)p, strlen(p), &info, &f);
+    CHECK(rc != 0 && rc != SM_NO_ENTRY);
+
+    // Truncated MP3 (too short for even one frame) -> honest error
+    make_tmp(p, sizeof p, "trunc.mp3");
+    write_file(p, mp3, 50);
+    rc = sm_file_open((const uint8_t *)p, strlen(p), &info, &f);
+    CHECK(rc != 0 && rc != SM_NO_ENTRY);
+
+    free(all);
+    printf("  MP3 tests passed\n");
+}
+
 static void test_unsupported_and_missing(void) {
     char p[256];
     struct sm_file_info info;
@@ -724,6 +960,7 @@ int main(void) {
 
     test_wav_formats();
     test_flac_formats();
+    test_mp3_formats();
     test_unsupported_and_missing();
     test_speaker();
     test_tap();
@@ -732,6 +969,7 @@ int main(void) {
     const char *files[] = {
         "t16.wav", "t8m.wav", "t24e.wav", "t32s.wav", "t48f.wav", "t51.wav",
         "t_multi.flac", "t24_48.flac", "t_badcrc.flac",
+        "tone.mp3", "tone_id3v23.mp3", "tone_id3v24f.mp3", "bad_id3.mp3", "trunc.mp3",
         "empty.wav", "fake.mp3", "fake.aiff"
     };
     for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {

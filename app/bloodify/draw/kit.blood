@@ -154,7 +154,83 @@ fn symbol(mut v: ui.View<Msg>, way: Way, key: str, name: str, box_: f32, size_: 
         }
         return
     }
+    if std.os.target() is .Linux {
+        // The Linux shell has no SF Symbols; it maps a few names to crude glyphs and the rest to a
+        // bullet. Draw our own signs as text instead, in glyphs ordinary Linux fonts carry.
+        let glyph = linux_glyph(name)
+        let wide = glyph.len() > 3
+        v.col(key, ui.Box { w: px(box), h: px(box), align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            v.text("g", glyph, v.style(ui.Style { color: .Some(color), font: ui.Font.sized(if wide { size * 0.82 } else { size }, REGULAR) }))
+        }
+        return
+    }
     v.system_symbol(key, name, box, size, weight, ui.IconTint.Color { color })
+}
+
+/// The sign Linux draws for an SF Symbol name. One glyph where a common font has one, two where it
+/// takes two to say it; never a placeholder.
+fn linux_glyph(name: str) -> str {
+    match name {
+        "house" | "house.fill" => "⌂",
+        "sidebar.left" | "list.bullet" | "line.3.horizontal" => "☰",
+        "magnifyingglass" => "⌕",
+        "plus.magnifyingglass" => "⌕+",
+        "minus.magnifyingglass" => "⌕−",
+        "plus" => "+",
+        "plus.circle" | "plus.circle.fill" => "⊕",
+        "minus" => "−",
+        "minus.circle" => "⊖",
+        "xmark" | "xmark.circle" | "xmark.circle.fill" | "trash" | "trash.fill" => "×",
+        "checkmark" | "checkmark.circle" | "checkmark.circle.fill" => "✓",
+        "ellipsis" => "…",
+        "chevron.left" => "‹",
+        "chevron.right" => "›",
+        "chevron.down" => "▾",
+        "chevron.up" => "▴",
+        "command" => "⊞",
+        "heart" | "heart.fill" => "♥",
+        "heart.slash" => "♡",
+        "play.fill" | "play.square" => "▶",
+        "pause.fill" => "❚❚",
+        "backward.fill" => "◂◂",
+        "forward.fill" => "▸▸",
+        "shuffle" => "⇄",
+        "repeat" => "↻",
+        "repeat.1" => "↺",
+        "speaker.wave.1.fill" => "♪",
+        "speaker.wave.2.fill" => "♫",
+        "speaker.slash.fill" => "♪×",
+        "sparkles" | "sparkles.tv" => "✦",
+        "folder" | "folder.fill" => "▣",
+        "folder.badge.plus" => "▣+",
+        "music.note" => "♪",
+        "music.note.list" => "♫",
+        "music.note.house.fill" => "⌂",
+        "person" | "person.fill" => "☺",
+        "pin" | "pin.fill" => "◆",
+        "pin.slash" => "◇",
+        "pencil" | "square.and.pencil" => "✎",
+        "link" => "⧉",
+        "quote.bubble" => "❝",
+        "slider.vertical.3" | "slider.horizontal.3" => "≡",
+        "gear" | "gearshape" | "gearshape.fill" => "⚙",
+        "square.stack" | "square.grid.2x2" | "square.grid.3x3" => "▦",
+        "text.append" => "≡+",
+        "text.badge.plus" => "T+",
+        "text.line.first.and.arrowtriangle.forward" => "≡▸",
+        "dot.radiowaves.left.and.right" => "◎",
+        "arrow.uturn.backward" => "↩",
+        "arrow.up.left.and.arrow.down.right" => "⤢",
+        "clock" | "clock.arrow.circlepath" => "↻",
+        "exclamationmark.circle" => "!",
+        "exclamationmark.triangle" | "exclamationmark.triangle.fill" => "⚠",
+        "wifi.slash" => "≋×",
+        "keyboard" => "⌨",
+        "star" => "☆",
+        "star.fill" => "★",
+        _ => "•",
+    }
 }
 
 /// The words of a button that shows none, for VoiceOver.
@@ -186,6 +262,14 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
 
 /// The key that does the same, for the tooltips.
 fn key_of(label: str) -> str {
+    if std.os.target() is .Linux {
+        // The primary modifier is Control here, not Command, and Delete is Del.
+        return match label {
+            "Play" | "Pause" => "Space", "Next" => "Ctrl+→", "Previous" => "Ctrl+←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
+            "Visualizer" | "Back to the library" => "V", "Commands" => "Ctrl+K", "New playlist" => "Ctrl+N", "Find in this list" => "Ctrl+F", "Back" => "Ctrl+[", "Forward" => "Ctrl+]", "Full screen" => "F11", "Sliders" => "O", "The next visual" => "N",
+            "Delete" => "Del", "Settings" => "Ctrl+,", _ => "",
+        }
+    }
     match label {
         "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
         "Visualizer" | "Back to the library" => "V", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Sliders" => "O", "The next visual" => "N",

@@ -11,7 +11,7 @@ struct sm_file_info {
     uint64_t frames; // of ours, at 44.1 kHz
     double rate;     // of the file
     uint32_t channels;
-    uint32_t format; // fourcc: 'lpcm' (0x6C70636D) or 'flac' (0x666C6163)
+    uint32_t format; // fourcc: 'lpcm' (0x6C70636D), 'flac' (0x666C6163), or '.mp3' (0x2E6D7033)
     uint32_t bits;   // per sample, 0 when the format has none
     uint32_t bit_rate;
 };

@@ -1,5 +1,5 @@
-// Sound files on Linux: WAV (RIFF/WAVE) and native FLAC (fLaC), decoded to stereo f32 at 44.1 kHz.
-// Unsupported formats (MP3, AAC, ALAC, AIFF, etc.) return an honest non-zero error; never fake success.
+// Sound files on Linux: WAV (RIFF/WAVE), native FLAC (fLaC), and MP3 (via vendored minimp3), decoded to stereo f32 at 44.1 kHz.
+// Unsupported formats (AAC, ALAC, AIFF, etc.) return an honest non-zero error; never fake success.
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
 #include "sound_linux.h"
@@ -24,6 +24,24 @@
 
 #define FMT_LPCM 0x6C70636Du // 'lpcm'
 #define FMT_FLAC 0x666C6163u // 'flac'
+#define FMT_MP3  0x2E6D7033u // '.mp3'
+
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wcast-align"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#pragma GCC diagnostic ignored "-Wshift-negative-value"
+#pragma GCC diagnostic ignored "-Wdouble-promotion"
+#endif
+#define MINIMP3_IMPLEMENTATION
+#define MINIMP3_ONLY_MP3
+#define MINIMP3_FLOAT_OUTPUT
+#include "minimp3.h"
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 #define ERR_NOT_SOUND -1
 #define ERR_DAMAGED   -2
@@ -294,11 +312,51 @@ struct wav_state {
     size_t raw_cap;
 };
 
+// ---- MP3 state ----
+
+#define MP3_IN_CAP 65536
+#define MP3_SEEK_MAX 65536
+#define MP3_INIT_SCAN_LIMIT 65536
+
+struct mp3_seekpoint {
+    uint64_t offset;
+    uint64_t sample;
+};
+
+struct mp3_state {
+    mp3dec_t *dec;
+    uint64_t audio_offset;
+    uint64_t audio_end;
+    uint64_t total_samples;
+    uint32_t sample_rate;
+    uint32_t channels;
+
+    uint8_t *in_buf;
+    size_t in_pos;
+    size_t in_len;
+    uint64_t in_file_pos;
+    bool in_eof;
+
+    float pcm_buf[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    uint32_t pcm_channels;
+    uint32_t pcm_len;
+    uint32_t pcm_pos;
+    uint64_t frame_start_sample;
+    bool frame_valid;
+    uint64_t native_pos;
+
+    struct mp3_seekpoint *seektable;
+    size_t seek_count;
+    size_t seek_cap;
+    uint64_t seek_stride;
+};
+
 // ---- Unified file struct ----
 
 enum file_kind {
     KIND_WAV = 1,
     KIND_FLAC = 2,
+    KIND_MP3 = 3,
 };
 
 struct sm_file {
@@ -322,6 +380,7 @@ struct sm_file {
 
     struct wav_state wav;
     struct flac_state flac;
+    struct mp3_state mp3;
 };
 
 // ---- Channel mixing ----
@@ -1118,16 +1177,365 @@ static int32_t flac_seek_native(struct sm_file *f, uint64_t target) {
     }
 }
 
+// ---- MP3 implementation ----
+
+static bool mp3_refill(struct sm_file *f) {
+    struct mp3_state *m = &f->mp3;
+    if (m->in_pos > 0) {
+        size_t rem = m->in_len - m->in_pos;
+        if (rem > 0) {
+            memmove(m->in_buf, m->in_buf + m->in_pos, rem);
+        }
+        m->in_file_pos += m->in_pos;
+        m->in_pos = 0;
+        m->in_len = rem;
+    }
+    if (m->in_eof || m->in_len >= MP3_IN_CAP) return true;
+    uint64_t cur_end = m->in_file_pos + m->in_len;
+    if (cur_end >= m->audio_end) {
+        m->in_eof = true;
+        return true;
+    }
+    uint64_t avail = m->audio_end - cur_end;
+    size_t want = MP3_IN_CAP - m->in_len;
+    if (avail < want) want = (size_t)avail;
+    size_t got = fread(m->in_buf + m->in_len, 1, want, f->fp);
+    if (got == 0) {
+        if (ferror(f->fp)) return false;
+        m->in_eof = true;
+        return true;
+    }
+    m->in_len += got;
+    if (m->in_file_pos + m->in_len >= m->audio_end) {
+        m->in_eof = true;
+    }
+    return true;
+}
+
+static void mp3_seek_stream(struct sm_file *f, uint64_t offset) {
+    struct mp3_state *m = &f->mp3;
+    m->in_pos = 0;
+    m->in_len = 0;
+    m->in_file_pos = offset;
+    m->in_eof = (offset >= m->audio_end);
+    m->pcm_len = 0;
+    m->pcm_pos = 0;
+    m->frame_valid = false;
+    mp3dec_init(m->dec);
+}
+
+static bool mp3_push_seekpoint(struct mp3_state *m, uint64_t offset, uint64_t sample) {
+    if (m->seek_count >= MP3_SEEK_MAX) {
+        size_t keep = 0;
+        for (size_t i = 0; i < m->seek_count; i += 2) {
+            m->seektable[keep++] = m->seektable[i];
+        }
+        m->seek_count = keep;
+        m->seek_stride *= 2;
+    }
+    if (m->seek_count == m->seek_cap) {
+        size_t new_cap = m->seek_cap ? m->seek_cap * 2 : 64;
+        if (new_cap > MP3_SEEK_MAX) new_cap = MP3_SEEK_MAX;
+        struct mp3_seekpoint *nt = realloc(m->seektable, new_cap * sizeof(*nt));
+        if (!nt) return false;
+        m->seektable = nt;
+        m->seek_cap = new_cap;
+    }
+    m->seektable[m->seek_count].offset = offset;
+    m->seektable[m->seek_count].sample = sample;
+    m->seek_count++;
+    return true;
+}
+
+static bool mp3_valid_rate(int hz) {
+    switch (hz) {
+    case 8000: case 11025: case 12000:
+    case 16000: case 22050: case 24000:
+    case 32000: case 44100: case 48000:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_size, struct sm_file_info *info) {
+    struct mp3_state *m = &f->mp3;
+    memset(m, 0, sizeof *m);
+    if (start_off + 4 > file_size) return ERR_NOT_SOUND;
+
+    uint64_t audio_end = file_size;
+    if (file_size >= start_off + 128) {
+        uint8_t tag[3];
+        if (fseeko(f->fp, (off_t)(file_size - 128), SEEK_SET) == 0 &&
+            fread(tag, 1, 3, f->fp) == 3 && memcmp(tag, "TAG", 3) == 0) {
+            audio_end = file_size - 128;
+        }
+    }
+    if (start_off + 4 > audio_end) return ERR_NOT_SOUND;
+
+    m->dec = calloc(1, sizeof *m->dec);
+    m->in_buf = malloc(MP3_IN_CAP);
+    if (!m->dec || !m->in_buf) return ERR_DAMAGED;
+
+    m->audio_offset = start_off;
+    m->audio_end = audio_end;
+    m->seek_stride = 16;
+
+    if (fseeko(f->fp, (off_t)start_off, SEEK_SET) != 0) return ERR_DAMAGED;
+    mp3_seek_stream(f, start_off);
+
+    uint64_t total_samples = 0;
+    uint64_t total_audio_bytes = 0;
+    uint64_t frame_idx = 0;
+    uint64_t first_frame_off = 0;
+    uint64_t skipped_before_first = 0;
+    uint32_t first_hz = 0;
+    uint32_t first_ch = 0;
+    bool got_frame = false;
+
+    for (;;) {
+        if (m->in_len - m->in_pos < 16384 && !m->in_eof) {
+            if (!mp3_refill(f)) return ERR_DAMAGED;
+        }
+        size_t avail = m->in_len - m->in_pos;
+        if (avail == 0) break;
+
+        mp3dec_frame_info_t fi;
+        memset(&fi, 0, sizeof fi);
+        int samples = mp3dec_decode_frame(m->dec, m->in_buf + m->in_pos, (int)avail, NULL, &fi);
+        if (fi.frame_bytes <= 0) {
+            if (m->in_eof) break;
+            // Cannot make progress; avoid infinite loop on corrupt input.
+            break;
+        }
+        if ((size_t)fi.frame_bytes > avail) break;
+
+        uint64_t abs_frame_off = m->in_file_pos + m->in_pos + (uint64_t)fi.frame_offset;
+        if (samples > 0 && fi.layer == 3 && mp3_valid_rate(fi.hz) &&
+            (fi.channels == 1 || fi.channels == 2)) {
+            if (!got_frame) {
+                if (skipped_before_first + (uint64_t)fi.frame_offset > MP3_INIT_SCAN_LIMIT) {
+                    return ERR_NOT_SOUND;
+                }
+                got_frame = true;
+                first_frame_off = abs_frame_off;
+                first_hz = (uint32_t)fi.hz;
+                first_ch = (uint32_t)fi.channels;
+            }
+            if ((uint32_t)fi.hz == first_hz) {
+                if (frame_idx % m->seek_stride == 0) {
+                    (void)mp3_push_seekpoint(m, abs_frame_off, total_samples);
+                }
+                total_samples += (uint64_t)samples;
+                int payload = fi.frame_bytes - fi.frame_offset;
+                if (payload > 0) total_audio_bytes += (uint64_t)payload;
+                frame_idx++;
+            }
+        } else if (!got_frame) {
+            skipped_before_first += (uint64_t)fi.frame_bytes;
+            if (skipped_before_first > MP3_INIT_SCAN_LIMIT) {
+                return ERR_NOT_SOUND;
+            }
+        }
+        m->in_pos += (size_t)fi.frame_bytes;
+    }
+
+    if (!got_frame || total_samples == 0) return ERR_NOT_SOUND;
+
+    m->audio_offset = first_frame_off;
+    m->total_samples = total_samples;
+    m->sample_rate = first_hz;
+    m->channels = first_ch;
+    m->native_pos = 0;
+
+    if (fseeko(f->fp, (off_t)m->audio_offset, SEEK_SET) != 0) return ERR_DAMAGED;
+    mp3_seek_stream(f, m->audio_offset);
+
+    f->kind = KIND_MP3;
+    f->rate = (double)first_hz;
+    f->channels = first_ch;
+    f->native_frames = total_samples;
+    plan_mix(f, 0);
+
+    info->rate = f->rate;
+    info->channels = f->channels;
+    info->format = FMT_MP3;
+    info->bits = 0;
+    info->bit_rate = (total_samples > 0)
+        ? (uint32_t)((double)total_audio_bytes * 8.0 * f->rate / (double)total_samples)
+        : 0;
+    return 0;
+}
+
+static int32_t mp3_decode_next_frame(struct sm_file *f) {
+    struct mp3_state *m = &f->mp3;
+    uint64_t next_sample = m->frame_valid ? (m->frame_start_sample + m->pcm_len) : m->native_pos;
+
+    for (;;) {
+        if (m->in_len - m->in_pos < 16384 && !m->in_eof) {
+            if (!mp3_refill(f)) return ERR_DAMAGED;
+        }
+        size_t avail = m->in_len - m->in_pos;
+        if (avail == 0) {
+            m->frame_valid = false;
+            return 0;
+        }
+
+        mp3dec_frame_info_t fi;
+        memset(&fi, 0, sizeof fi);
+        int samples = mp3dec_decode_frame(m->dec, m->in_buf + m->in_pos, (int)avail, m->pcm_buf, &fi);
+        if (fi.frame_bytes <= 0) {
+            if (m->in_eof) {
+                m->frame_valid = false;
+                return 0;
+            }
+            m->frame_valid = false;
+            return ERR_DAMAGED;
+        }
+        if ((size_t)fi.frame_bytes > avail) {
+            m->frame_valid = false;
+            return 0;
+        }
+        m->in_pos += (size_t)fi.frame_bytes;
+
+        if (samples > 0 && fi.layer == 3 && (uint32_t)fi.hz == m->sample_rate &&
+            (fi.channels == 1 || fi.channels == 2)) {
+            m->pcm_channels = (uint32_t)fi.channels;
+            m->pcm_len = (uint32_t)samples;
+            m->pcm_pos = 0;
+            m->frame_start_sample = next_sample;
+            m->frame_valid = true;
+            return 1;
+        }
+        if (samples == 0 && fi.layer == 3 && (uint32_t)fi.hz == m->sample_rate &&
+            (fi.channels == 1 || fi.channels == 2)) {
+            // Bit reservoir fill frame (e.g., right after mid-stream seek): keep sample timeline aligned.
+            next_sample += (fi.hz >= 32000) ? 1152u : 576u;
+        }
+    }
+}
+
+static void mp3_copy_samples(const struct mp3_state *m, uint32_t out_ch, float *dst, size_t take) {
+    const float *src = m->pcm_buf + (size_t)m->pcm_pos * m->pcm_channels;
+    if (m->pcm_channels == out_ch) {
+        memcpy(dst, src, take * out_ch * sizeof(float));
+    } else if (m->pcm_channels == 1 && out_ch == 2) {
+        for (size_t i = 0; i < take; i++) {
+            dst[2 * i] = src[i];
+            dst[2 * i + 1] = src[i];
+        }
+    } else {
+        for (size_t i = 0; i < take; i++) {
+            dst[i] = 0.5f * (src[2 * i] + src[2 * i + 1]);
+        }
+    }
+}
+
+static int64_t mp3_read_native(struct sm_file *f, float *out, size_t want_frames) {
+    struct mp3_state *m = &f->mp3;
+    if (m->native_pos >= m->total_samples) return 0;
+    uint64_t rem = m->total_samples - m->native_pos;
+    size_t todo = want_frames < rem ? want_frames : (size_t)rem;
+    size_t done = 0;
+    while (done < todo) {
+        if (!m->frame_valid || m->pcm_pos >= m->pcm_len) {
+            int32_t r = mp3_decode_next_frame(f);
+            if (r < 0) return done > 0 ? (int64_t)done : r;
+            if (r == 0) break;
+        }
+        uint32_t avail = m->pcm_len - m->pcm_pos;
+        size_t take = todo - done;
+        if (take > avail) take = avail;
+        mp3_copy_samples(m, f->channels, out + done * f->channels, take);
+        m->pcm_pos += (uint32_t)take;
+        m->native_pos += take;
+        done += take;
+    }
+    return (int64_t)done;
+}
+
+static int32_t mp3_seek_native(struct sm_file *f, uint64_t target) {
+    struct mp3_state *m = &f->mp3;
+    if (target > m->total_samples) target = m->total_samples;
+
+    if (m->frame_valid &&
+        target >= m->frame_start_sample &&
+        target < m->frame_start_sample + m->pcm_len) {
+        m->pcm_pos = (uint32_t)(target - m->frame_start_sample);
+        m->native_pos = target;
+        return 0;
+    }
+
+    if (target == m->total_samples) {
+        m->frame_valid = false;
+        m->native_pos = target;
+        return 0;
+    }
+
+    // If moving forward only slightly, decode forward without resetting state.
+    if (m->frame_valid) {
+        uint64_t cur_end = m->frame_start_sample + m->pcm_len;
+        if (target >= cur_end && target - cur_end < 1152u * 32u) {
+            while (m->frame_start_sample + m->pcm_len <= target) {
+                int32_t r = mp3_decode_next_frame(f);
+                if (r < 0) return r;
+                if (r == 0) {
+                    m->native_pos = target;
+                    return 0;
+                }
+            }
+            m->pcm_pos = (uint32_t)(target - m->frame_start_sample);
+            m->native_pos = target;
+            return 0;
+        }
+    }
+
+    uint64_t start_off = m->audio_offset;
+    uint64_t start_sample = 0;
+    if (target > 0 && m->seek_count > 0) {
+        size_t best = 0;
+        for (size_t i = 0; i < m->seek_count; i++) {
+            if (m->seektable[i].sample <= target) best = i;
+            else break;
+        }
+        // Step back one checkpoint to warm up the MP3 bit reservoir and MDCT overlap.
+        if (best > 0) best--;
+        start_off = m->seektable[best].offset;
+        start_sample = m->seektable[best].sample;
+    }
+
+    if (fseeko(f->fp, (off_t)start_off, SEEK_SET) != 0) return ERR_DAMAGED;
+    mp3_seek_stream(f, start_off);
+    m->native_pos = start_sample;
+
+    for (;;) {
+        int32_t r = mp3_decode_next_frame(f);
+        if (r < 0) return r;
+        if (r == 0) {
+            m->native_pos = target;
+            return 0;
+        }
+        uint64_t end = m->frame_start_sample + m->pcm_len;
+        if (target >= m->frame_start_sample && target < end) {
+            m->pcm_pos = (uint32_t)(target - m->frame_start_sample);
+            m->native_pos = target;
+            return 0;
+        }
+    }
+}
+
 // ---- Backend dispatch ----
 
 static int64_t backend_read_native(struct sm_file *f, float *out, size_t want_frames) {
     if (f->kind == KIND_WAV) return wav_read_native(f, out, want_frames);
-    return flac_read_native(f, out, want_frames);
+    if (f->kind == KIND_FLAC) return flac_read_native(f, out, want_frames);
+    return mp3_read_native(f, out, want_frames);
 }
 
 static int32_t backend_seek_native(struct sm_file *f, uint64_t frame) {
     if (f->kind == KIND_WAV) return wav_seek_native(f, frame);
-    return flac_seek_native(f, frame);
+    if (f->kind == KIND_FLAC) return flac_seek_native(f, frame);
+    return mp3_seek_native(f, frame);
 }
 
 // ---- Deterministic Blackman-windowed sinc resampler ----
@@ -1207,16 +1615,25 @@ static void res_sample_at(const struct sm_file *f, int64_t idx, float *l, float 
 // ---- Public API ----
 
 static bool detect_id3_skip(FILE *fp, uint64_t file_size, uint64_t *out_off) {
-    uint8_t id3[10];
-    if (file_size < 14) return false;
-    if (fseeko(fp, 0, SEEK_SET) != 0 || fread(id3, 1, 10, fp) != 10) return false;
-    if (memcmp(id3, "ID3", 3) != 0) return false;
-    if ((id3[6] | id3[7] | id3[8] | id3[9]) & 0x80) return false;
-    uint64_t sz = ((uint64_t)id3[6] << 21) | ((uint64_t)id3[7] << 14) |
-                  ((uint64_t)id3[8] << 7) | (uint64_t)id3[9];
-    uint64_t off = 10 + sz;
-    if (off + 4 > file_size) return false;
-    *out_off = off;
+    uint64_t pos = 0;
+    bool found = false;
+    for (int i = 0; i < 8; i++) {
+        if (pos + 10 > file_size) break;
+        uint8_t id3[10];
+        if (fseeko(fp, (off_t)pos, SEEK_SET) != 0 || fread(id3, 1, 10, fp) != 10) break;
+        if (memcmp(id3, "ID3", 3) != 0) break;
+        if (id3[3] == 0xFF || id3[4] == 0xFF) return false;
+        if ((id3[6] | id3[7] | id3[8] | id3[9]) & 0x80) return false;
+        uint64_t sz = ((uint64_t)id3[6] << 21) | ((uint64_t)id3[7] << 14) |
+                      ((uint64_t)id3[8] << 7) | (uint64_t)id3[9];
+        uint64_t footer = (id3[5] & 0x10) ? 10 : 0;
+        uint64_t next = pos + 10 + sz + footer;
+        if (next <= pos || next + 4 > file_size) return false;
+        pos = next;
+        found = true;
+    }
+    if (!found) return false;
+    *out_off = pos;
     return true;
 }
 
@@ -1271,15 +1688,30 @@ int32_t sm_file_open(const uint8_t *path, size_t len, struct sm_file_info *info,
         e = open_wav(f, file_size, info);
     } else if (memcmp(magic, "fLaC", 4) == 0) {
         e = open_flac(f, 0, file_size, info);
+    } else if (memcmp(magic, "FORM", 4) == 0 || memcmp(magic + 4, "ftyp", 4) == 0 ||
+               memcmp(magic, "OggS", 4) == 0) {
+        e = ERR_NOT_SOUND;
     } else if (memcmp(magic, "ID3", 3) == 0) {
         uint64_t off = 0;
         if (detect_id3_skip(fp, file_size, &off)) {
-            uint8_t m4[4];
-            if (fseeko(fp, (off_t)off, SEEK_SET) == 0 && fread(m4, 1, 4, fp) == 4 &&
-                memcmp(m4, "fLaC", 4) == 0) {
+            uint8_t m12[12];
+            size_t got = 0;
+            if (fseeko(fp, (off_t)off, SEEK_SET) == 0) {
+                got = fread(m12, 1, 12, fp);
+            }
+            if (got >= 4 && memcmp(m12, "fLaC", 4) == 0) {
                 e = open_flac(f, off, file_size, info);
+            } else if (got >= 4 && (memcmp(m12, "FORM", 4) == 0 || memcmp(m12, "RIFF", 4) == 0 ||
+                                    memcmp(m12, "OggS", 4) == 0)) {
+                e = ERR_NOT_SOUND;
+            } else if (got >= 8 && memcmp(m12 + 4, "ftyp", 4) == 0) {
+                e = ERR_NOT_SOUND;
+            } else if (got >= 4) {
+                e = open_mp3(f, off, file_size, info);
             }
         }
+    } else if (magic[0] == 0xFF && (magic[1] & 0xE0) == 0xE0 && (magic[1] & 0x06) == 0x02) {
+        e = open_mp3(f, 0, file_size, info);
     }
 
     if (e != 0) {
@@ -1331,6 +1763,9 @@ void sm_file_close(struct sm_file *f) {
     for (int c = 0; c < 8; c++) free(f->flac.chan_buf[c]);
     free(f->flac.residual);
     free(f->flac.frame_out);
+    free(f->mp3.dec);
+    free(f->mp3.in_buf);
+    free(f->mp3.seektable);
     free(f);
 }
 
