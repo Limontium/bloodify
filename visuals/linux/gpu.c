@@ -381,17 +381,6 @@ uint64_t vl_open(uint64_t w, uint64_t h, const uint8_t *show, size_t len, uint8_
     return (uint64_t)(uintptr_t)s;
 }
 
-// Takes another visual; the one before stays when this one has a fault. Answers 1, or 0 and why.
-int32_t vl_look(uint64_t h, const uint8_t *text, size_t len, uint8_t *why, size_t cap, uint64_t *n) {
-    Stage *s = (Stage *)(uintptr_t)h;
-    Fault f = {0};
-    WGPURenderPipeline p = pipeline(s->c, s->c->layout, (const char *)text, len, "shader_vs", "vis_fs", WGPUTextureFormat_RGBA16Float, &f);
-    if (!p) { *n = tell(why, cap, f.text[0] ? f.text : "WebGPU refuses the shader"); return 0; }
-    LET_GO(RenderPipeline, s->look);
-    s->look = p;
-    return 1;
-}
-
 // ---- drawing
 // `cut`: x, y, w, h, or NULL for all of it. The clock runs from the first pass of some to the last.
 static void draw(Stage *s, WGPUCommandEncoder e, WGPURenderPipeline p, WGPUBindGroup g, WGPUTextureView onto, bool keep, const uint32_t *cut, bool first, bool last) {
@@ -454,13 +443,39 @@ static double finish(Stage *s, WGPUCommandEncoder e, bool pixels) {
     if (s->clock) { ask(s, s->told, 16); many++; }
     if (pixels) { ask(s, s->back, (size_t)s->row * s->h); many++; }
     if (many) { if (!answered(s, many)) return -1; } else wgpuDevicePoll(s->c->device, true, NULL);
+    double waited = now() - began;
     if (s->clock) {
         const uint64_t *t = wgpuBufferGetConstMappedRange(s->told, 0, 16);
         if (t && t[1] > t[0]) took = (double)(t[1] - t[0]) * s->c->period / 1e9;
         wgpuBufferUnmap(s->told);
-    } else took = now() - began;
-    return took;
+    } else took = waited;
+    // Some drivers, such as the one that draws with the processor, tell of more than there was.
+    return took < waited ? took : waited;
 }
+// Takes another visual; the one before stays when this one has a fault. Answers 1, or 0 and why.
+int32_t vl_look(uint64_t h, const uint8_t *text, size_t len, uint8_t *why, size_t cap, uint64_t *n) {
+    Stage *s = (Stage *)(uintptr_t)h;
+    Fault f = {0};
+    WGPURenderPipeline p = pipeline(s->c, s->c->layout, (const char *)text, len, "shader_vs", "vis_fs", WGPUTextureFormat_RGBA16Float, &f);
+    if (!p) { *n = tell(why, cap, f.text[0] ? f.text : "WebGPU refuses the shader"); return 0; }
+    // One pixel beside the picture: some drivers only compile a shader when it first draws, and that is not to count as drawing.
+    WGPUTextureDescriptor t = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    t.size = (WGPUExtent3D){1, 1, 1};
+    t.format = WGPUTextureFormat_RGBA16Float;
+    t.usage = WGPUTextureUsage_RenderAttachment;
+    WGPUTexture dot = wgpuDeviceCreateTexture(s->c->device, &t);
+    WGPUTextureView onto = wgpuTextureCreateView(dot, NULL);
+    WGPUCommandEncoder e = wgpuDeviceCreateCommandEncoder(s->c->device, NULL);
+    draw(s, e, p, s->from[0], onto, false, NULL, true, true);
+    double took = finish(s, e, false);
+    wgpuTextureViewRelease(onto);
+    wgpuTextureRelease(dot);
+    if (took < 0) { LET_GO(RenderPipeline, p); *n = tell(why, cap, "the GPU went away"); return 0; }
+    LET_GO(RenderPipeline, s->look);
+    s->look = p;
+    return 1;
+}
+
 static void halve(Stage *s, WGPUCommandEncoder e, int i, bool first) {
     for (uint32_t k = 0; k + 1 < s->levels; k++) draw(s, e, s->c->half, s->halves[i][k], s->level[i][k + 1], false, NULL, first && k == 0, false);
 }
