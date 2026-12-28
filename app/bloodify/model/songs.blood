@@ -89,6 +89,10 @@ pub const LOCAL: str = "bloodify:local"
 /// The local library's label and phrase for the platform we are on.
 pub fn local_name() -> str { if std.os.target() is .Linux { "On This Computer" } else { "On This Mac" } }
 pub fn local_place() -> str { if std.os.target() is .Linux { "on this computer" } else { "on this Mac" } }
+/// Migrates persisted "On This Mac" names for the local-files playlist on Linux without touching macOS or other lists.
+pub fn migrate_local_name(uri: str, name: str) -> str {
+    if std.os.target() is .Linux && uri == LOCAL && name == "On This Mac" { local_name() } else { name.clone() }
+}
 /// The liked songs of one artist, whose address follows.
 pub const LIKED_BY: str = "bloodify:liked:"
 

@@ -121,7 +121,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { "How large everything is. ⌘ + and ⌘ − do the same, ⌘ 0 is as it was" })
+            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else if std.os.target() is .Linux { "How large everything is. Ctrl++ and Ctrl+− do the same, Ctrl+0 is as it was" } else { "How large everything is. ⌘ + and ⌘ − do the same, ⌘ 0 is as it was" })
             let z = s.zoom_held ?? s.zoom
             v.text_box("n", "${std.f32.round(z * 100.0).to_u64()} %", px(56.0), px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
             slider_held(mut v, s.way(), "z", "Size", z - 0.8, 150.0) { x, pulled => if pulled { .ZoomHold(0.8 + x) } else { .ZoomTo(0.8 + x) } }

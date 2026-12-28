@@ -14,6 +14,8 @@ beside it and does not change Mac behavior.
   variables honored, http and socks5), secrets in libsecret with a
   mode-0600 file fallback, XDG cache/config paths, clipboard, `xdg-open`.
 - A CPU visualizer (`visuals.linux`) and a `.desktop` file/icon (512×512 RGBA, 58 KB) are included.
+- Linux UI icons are drawn as font-independent vector shapes (`ui.canvas`), shortcut labels use `Ctrl+` / `F11` / `Del` (e.g., `Ctrl+L` for search), and empty timed-lyric placeholders use Geist-present `•••` — **build- and test-checked headlessly; live render verification on Arch Linux pending**.
+- Persisted `"On This Mac"` local-playlist names migrate automatically to `"On This Computer"` on Linux load (`recall` / `side_here` / `restore`) without losing tracks — **unit-tested headlessly**.
 - CPU visualizer pixel upload to the window (`upload_image` / `release_image`, BGRA8→RGBA8, max side 480 px) is **implemented, pending live verification** on a desktop session.
 - MPRIS2 D-Bus media keys and metadata (`org.mpris.MediaPlayer2.bloodify` via GDBus/`gio-2.0`; missing session bus is a graceful no-op) are **implemented, pending live verification** on a desktop session. (`mpris:artUrl` is not yet exported.)
 

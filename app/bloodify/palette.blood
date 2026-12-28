@@ -13,14 +13,22 @@ pub fn score(text: str, words: Vec<str>) -> u64 {
     sum
 }
 
+/// Translates a macOS shortcut label to its Linux equivalent; leaves macOS unchanged.
+pub fn platform_key(key: str) -> str {
+    if !(std.os.target() is .Linux) { return key.clone() }
+    if key == "⌃⌘F" { return "F11" }
+    key.replace("⌃⌘", "Ctrl+").replace("⌘ ", "Ctrl+").replace("⌘", "Ctrl+").replace("⌫", "Del")
+}
+
 /// The key to name for what the app does with `key`: in the panel some are others, and many don't get there.
 pub fn State.key_here(s: State, key: str) -> str {
-    if !s.in_panel { return key.clone() }
-    match key.replace(" ", "") {
-        "⌘K" => "K"
-        "⌘L" => "/"
-        "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" | "⌘[⌘]" => ""
-        _ => key.clone()
+    let compact = key.replace(" ", "")
+    if !s.in_panel { return platform_key(key) }
+    match compact {
+        "⌘K" | "Ctrl+K" => "K"
+        "⌘L" | "Ctrl+L" => "/"
+        "⌘N" | "Ctrl+N" | "⌘1" | "Ctrl+1" | "⌘2" | "Ctrl+2" | "⌘3" | "Ctrl+3" | "⌘4" | "Ctrl+4" | "⌘," | "Ctrl+," | "⌘+" | "Ctrl++" | "⌘−" | "Ctrl+−" | "⌘+⌘−⌘0" | "Ctrl++Ctrl+−Ctrl+0" | "⌘[" | "Ctrl+[" | "⌘]" | "Ctrl+]" | "⌘[⌘]" | "Ctrl+[Ctrl+]" => ""
+        _ => platform_key(key)
     }
 }
 

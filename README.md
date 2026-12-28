@@ -27,6 +27,7 @@ Honest limits, for now:
 
 - Spotify playback needs Spotify Premium, and it has not yet been tested on Linux with a real account. Local files play without an account.
 - This is an unofficial client. It may break Spotify's terms and can stop working any day; use it at your own risk.
+- Linux UI icons are drawn as vector shapes via `ui.canvas` (no reliance on system icon fonts), shortcuts render as `Ctrl+` / `F11` / `Del` instead of macOS glyphs, and persisted `"On This Mac"` local-playlist names migrate to `"On This Computer"` on load without losing tracks. Live visual verification on Arch Linux is still pending.
 - CPU visualizer window upload and MPRIS2 D-Bus media keys/metadata (via GDBus/`gio-2.0`) are implemented, pending live verification on a desktop session.
 
 ## What you need

@@ -10,6 +10,7 @@ priv fn State.settle_rows(mut s: State, rows: Vec<Row>, songs: Vec<Song>) -> Vec
 /// The library has two things that are always there: the liked songs, and those on this Mac.
 pub fn State.side_here(mut s: State, move side: Vec<Side>) {
     side.retain { x => x.uri == LIKED || !x.cover.contains("/liked-songs/") }
+    for x in mut side { x.name = migrate_local_name(x.uri, x.name) }
     if !(s.who is .Guest) && !side.any({ x => x.uri == LIKED }) { side.insert(0, Side { uri: LIKED, name: "Liked Songs", cover: LIKED, mine: true, pinned: 1 }) ?? {} }
     if !side.any({ x => x.uri == LOCAL }) { side.push(Side { uri: LOCAL, name: local_name(), cover: LOCAL }) }
     let bare = s.lib.fresh_side(side)
