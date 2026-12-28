@@ -1043,32 +1043,19 @@ static const int32_t g_tray_says[] = {1, 2, 3, 0, TRAY_TOGGLE, TRAY_QUIT};
 static _Atomic bool g_tray = false;
 static _Atomic uint32_t g_tray_turn = 1;
 
-// The drop with the sign to play in it: a circle and the two lines that touch it from the point above.
+// The app's icon without the empty edge around it: 64 x 64 dots of alpha, red, green, blue. Made in this folder with
+// ffmpeg -i bloodify.png -vf crop=412:412:50:50,scale=64:64:flags=lanczos -pix_fmt argb -f rawvideo tray.argb.inc
+static const uint8_t g_tray_dots[] = {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+#embed "tray.argb.inc"
+#pragma clang diagnostic pop
+};
+_Static_assert(sizeof g_tray_dots == 64 * 64 * 4, "the tray's picture is 64 x 64");
 static GVariant *tray_picture(void) {
-    static uint8_t dots[32 * 32 * 4];
-    static bool made = false;
-    for (int y = 0; !made && y < 32; y++) for (int x = 0; x < 32; x++) {
-        int in = 0, white = 0;
-        for (int k = 0; k < 16; k++) {
-            double px = x + (k % 4 + 0.5) / 4 - 16, py = y + (k / 4 + 0.5) / 4;
-            double dx = px < 0 ? -px : px, dy = py - 21;
-            // From the point at 0.5 to the middle at 21 are 20.5; the circle is 10 wide: sine and cosine of the edge's angle.
-            bool drop = dx * dx + dy * dy <= 100 || (py >= 0.5 && py <= 16.1 && dx * 0.8729 <= (py - 0.5) * 0.4878);
-            bool sign = px >= -3.4 && px <= 5.6 && (dy < 0 ? -dy : dy) <= (5.6 - px) * 0.58;
-            in += drop;
-            white += drop && sign;
-        }
-        uint8_t *d = dots + (y * 32 + x) * 4;
-        double w = in ? (double)white / in : 0, down = y / 31.0;
-        d[0] = (uint8_t)(in * 255 / 16);
-        d[1] = (uint8_t)(255 * w + (1 - w) * (255 - 85 * down));
-        d[2] = (uint8_t)(255 * w + (1 - w) * (52 - 32 * down));
-        d[3] = (uint8_t)(255 * w + (1 - w) * (80 - 40 * down));
-    }
-    made = true;
     GVariantBuilder b;
     g_variant_builder_init(&b, G_VARIANT_TYPE("a(iiay)"));
-    g_variant_builder_add(&b, "(ii@ay)", 32, 32, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, dots, sizeof dots, 1));
+    g_variant_builder_add(&b, "(ii@ay)", 64, 64, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_tray_dots, sizeof g_tray_dots, 1));
     return g_variant_builder_end(&b);
 }
 
