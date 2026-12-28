@@ -45,6 +45,12 @@ Notes:
 - Header search paths in `package.blood` files cover both Debian multiarch
   (`/usr/lib/x86_64-linux-gnu/...`) and Arch/Fedora (`/usr/lib/...`) layouts;
   clang silently ignores `-I` directories that do not exist.
+- Clang 23 (Arch) disables GNU inline assembly by default, which
+  `pkg/ui`'s Linux shell needs; `scripts/check-linux.sh` and
+  `app/bloodify/build-linux.sh` handle this via `env-linux.sh`, which
+  points `BLOOD_CC` at `scripts/clang-linux.sh` (adds
+  `-fgnu-inline-asm`). For manual `blood` commands, `source
+  env-linux.sh` first. Blood does not forward `CFLAGS` to clang.
 - Behind a proxy, export `HTTPS_PROXY` (http or socks5) before `blood pkg
   fetch` and before running the app; libcurl honors it.
 

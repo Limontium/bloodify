@@ -56,6 +56,9 @@ skip_step() {
   statuses+=("SKIP ($reason)")
 }
 
+# Fresh clones have no accepted head yet; --frozen refuses without one.
+run_step "blood check (accept head)" blood check
+
 run_step "test vorbis" blood test --frozen vorbis
 run_step "test visuals" blood test --frozen visuals
 run_step "test librespot" blood test --frozen librespot
