@@ -338,3 +338,172 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
         }
     }
 }
+
+priv fn clear_stage_linux(mut stage: Vec<visuals.linux.Stage>) {
+    let old = std.mem.replace(mut stage, [])
+    for s in move old { visuals.linux.Stage.close(move s) }
+}
+
+/// Linux visuals thread using `visuals.linux` (pure-Blood CPU audio-reactive fallback).
+pub fn screen_on_linux(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { MacAny, std.sys.Clock, std.sys.Fs } {
+    let owns: Vec<Own> = []
+    let tell = false
+    let read = false
+    let id = "melt"
+    let set: Vec<shader.Setting> = []
+    let tokens: Vec<shader.Setting> = []
+    let given: Vec<shader.Setting> = []
+    let stale = true
+    let size: (u64, u64) = (0, 0)
+    let on = false
+    let hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
+    let stage: Vec<visuals.linux.Stage> = []
+    let visual: Vec<visuals.Visual> = []
+    let drawn: u64 = 0
+    let started = std.sys.Clock.now()
+    let looked = started
+    let quiet_since: u64 = 0
+    let next = started
+    defer {
+        clear_stage_linux(mut stage)
+    }
+    loop {
+        if tell {
+            tell = false
+            let all = [info(l.id, l.source, false) for l in visuals.looks()]
+            for o in owns { all.push(info(o.id, o.source, true)) }
+            let _ = news.try_send(.Looks(all))
+            wake()
+        }
+        let t = std.sys.Clock.now()
+        let still = quiet_since != 0 && t - quiet_since > 4_000_000_000
+        let nap: u64 = if !on || visual.is_empty() && drawn > 0 { 3_600_000_000_000 } else if still || MacAny.visible() == 0 { 200_000_000 } else if next > t { next - t } else { 0 }
+        if on { nap = std.num.min(nap, 500_000_000) }
+        let m = if nap == 0 { std.Result.ok(inbox.try_recv()) } else {
+            let r = inbox.recv_timeout(nap)
+            if r is .Err(.Closed) { return }
+            std.Result.ok(move r)
+        }
+        let anew = false
+        while move m is .Some(x) {
+            stale = true
+            match x {
+                .Quit => return
+                .Off => {
+                    on = false
+                    clear_stage_linux(mut stage)
+                    frame.with { mut f => f = Frame { n: f.n + 1 } }
+                    size = (0, 0)
+                    hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
+                    visual = []
+                    given = []
+                    MacAny.give_back()
+                }
+                .On { w, h, look } => {
+                    if !read {
+                        read = true
+                        tell = true
+                        owns = own_files(dir, [])
+                        if !look.is_empty() { id = look }
+                    }
+                    if !on || size != (w, h) { clear_stage_linux(mut stage) }
+                    on = w > 0 && h > 0
+                    if hand.ear.is_empty() { hand.ear.push(visuals.Ear.new()) }
+                    size = (w, h)
+                    quiet_since = 0
+                    drawn = 0
+                }
+                .Pick(want) => if want != id || visual.is_empty() {
+                    id = want
+                    anew = true
+                }
+                .Set(xs) => set = xs
+                .Tokens(xs) => tokens = xs
+            }
+            quiet_since = 0
+            m = std.Result.ok(inbox.try_recv())
+        }
+        if !on { continue }
+        t = std.sys.Clock.now()
+        if t - looked > 700_000_000 {
+            looked = t
+            let fresh = own_files(dir, owns)
+            let same = fresh.len() == owns.len()
+            if same { for i in 0..fresh.len() { if fresh[i].id != owns[i].id || fresh[i].at != owns[i].at { same = false } } }
+            if !same {
+                owns = fresh
+                tell = true
+                if id.starts_with("own:") { anew = true }
+            }
+        }
+        if anew || visual.is_empty() && drawn == 0 {
+            let source = visuals.built_in(id) ?? ""
+            for o in owns { if o.id == id { source = o.source.clone() } }
+            if source.is_empty() { source = visuals.built_in("melt") ?? "" }
+            stale = true
+            try {
+                let v = visuals.Visual.read(source)?
+                if stage.len() > 0 { stage[0].change(v)? }
+                visual = [v]
+                let _ = news.try_send(.LookTrouble(""))
+            } catch {
+                visuals.Problem { line, what, .. } => { let _ = news.try_send(.LookTrouble(if line > 0 { "Line $line: $what" } else { what })) }
+                visuals.linux.NoStage { why } => { let _ = news.try_send(.LookTrouble(why)) }
+            }
+            if visual.is_empty() {
+                if (try visuals.Visual.read(visuals.built_in("melt") ?? "")).ok() is .Some(v) { visual = [v] } else { drawn += 1 }
+            }
+            wake()
+        }
+        let state = now.with { mut n => n }
+        if state.playing { quiet_since = 0 } else if quiet_since == 0 { quiet_since = t }
+        if (quiet_since != 0 && t - quiet_since > 4_000_000_000 && drawn > 0) || MacAny.visible() == 0 || visual.is_empty() {
+            hand.listen(state, t, ring)
+            continue
+        }
+        if t < next { continue }
+        next = if t > next + 66_000_000 { t + 33_333_333 } else { next + 33_333_333 }
+        if stage.is_empty() {
+            let w = std.num.max(size.0 / 2, 64)
+            let h = std.num.max(size.1 / 2, 64)
+            try {
+                let s = visuals.linux.Stage.open(visual[0], w, h)?
+                stage = [s]
+            } catch { visuals.linux.NoStage { why } => {
+                let _ = news.try_send(.LookTrouble(why))
+                wake()
+                visual = []
+                drawn += 1
+                continue
+            } }
+        }
+        hand.listen(state, t, ring)
+        try {
+            let s = hand.ear[0].signals()
+            s.pace = 2.0
+            if stale || anew {
+                given = dressed(visual[0], set, tokens)
+                stale = false
+            }
+            let params = visual[0].pack(given, tokens, s)?
+            let took = stage[0].draw(hand.ear[0], params, ((t - started) / 1_000_000).to_f32() / 1000.0, .None)?
+            drawn += 1
+            let (w, h) = (stage[0].width, stage[0].height)
+            frame.with { mut f => f = Frame { texture: 0, n: f.n + 1, gpu_ms: took * 1000.0, w, h } }
+            wake()
+        } catch {
+            visuals.Problem { what, .. } => {
+                let _ = news.try_send(.LookTrouble(what))
+                visual = []
+                wake()
+            }
+            visuals.linux.NoStage { why } => {
+                clear_stage_linux(mut stage)
+                let _ = news.try_send(.LookTrouble(why))
+                visual = []
+                drawn += 1
+                wake()
+            }
+        }
+    }
+}

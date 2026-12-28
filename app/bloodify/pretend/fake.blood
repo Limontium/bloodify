@@ -64,7 +64,7 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
 namespace bloodify.fake
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, bloodify.MacAny, bloodify.MacWindow, visuals.metal.Mtl, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
+    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, bloodify.MacAny, bloodify.MacWindow, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
         let a = std.os.args()
         if a.len() < 3 { return 2 }
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
@@ -78,6 +78,10 @@ pub fn main() -> u8 {
         }
         mode.from_ms = std.num.parse_u64(std.sys.Env.var("FROM") ?? "") ?? 0
         if port != 0 { mode.config = librespot.Config { access_point_key: key } }
-        provide { librespot.Web.Local(port), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(std.sys.Env.var("LOUD") is .Some(_)) } { bloodify.run_app(mode, { _ms, _s => true }) }
+        if std.os.target() is .MacOs {
+            provide { visuals.metal.Mtl, librespot.Web.Local(port), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(std.sys.Env.var("LOUD") is .Some(_)) } { bloodify.run_app(mode, { _ms, _s => true }) }
+        } else {
+            provide { librespot.Web.Linux, librespot.Web.Local(port), librespot.Disk.Linux("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(std.sys.Env.var("LOUD") is .Some(_)) } { bloodify.run_app_linux(mode, { _ms, _s => true }) }
+        }
     }
 }
