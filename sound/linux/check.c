@@ -76,13 +76,13 @@ static void write_wav_pcm(const char *path, uint32_t rate, uint16_t ch, uint16_t
         put_le16(buf + 36, 22);
         put_le16(buf + 38, bits);
         put_le32(buf + 40, ch_mask);
-        static const uint8_t g_pcm[16] = {
+        static const uint8_t pcm_guid[16] = {
             0x01,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x80,0x00,0x00,0xAA,0x00,0x38,0x9B,0x71
         };
-        static const uint8_t g_flt[16] = {
+        static const uint8_t flt_guid[16] = {
             0x03,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x80,0x00,0x00,0xAA,0x00,0x38,0x9B,0x71
         };
-        memcpy(buf + 44, is_float ? g_flt : g_pcm, 16);
+        memcpy(buf + 44, is_float ? flt_guid : pcm_guid, 16);
     }
     size_t off = 20 + fmt_size;
     memcpy(buf + off, "data", 4);
