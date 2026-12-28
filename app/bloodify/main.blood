@@ -32,7 +32,13 @@ struct Dirs { state: str, cache: str, visuals: str, covers: str, fonts: str, mad
 
 priv fn dirs(m: Mode) -> Dirs needs { std.sys.Env, std.sys.Fs, MacWindow } {
     let home = std.sys.Env.var("HOME") ?? "/tmp"
-    let (state, cache) = if m.home.is_empty() { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") } else { (m.home.clone(), "${m.home}/cache") }
+    let (state, cache) = if m.home.is_empty() {
+        if std.os.target() is .Linux {
+            let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+            let xcache = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+            (if data.is_empty() { "$home/.local/share/bloodify" } else { "$data/bloodify" }, if xcache.is_empty() { "$home/.cache/bloodify" } else { "$xcache/bloodify" })
+        } else { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") }
+    } else { (m.home.clone(), "${m.home}/cache") }
     let b: [u8; 1024] = [0; 1024]
     let n = MacWindow.resources(mut b)
     let res = std.text.from_utf8_lossy(b[0..n])
@@ -592,7 +598,10 @@ pub const KEEP_SONGS: u64 = 500_000_000
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Bloodify", false), soloist.Mac, ui.WindowHost, ui.MacUnsafeHost, MacAny, Trail, MacWindow, visuals.metal.Mtl } {
         if MacWindow.alone() == 0 { return 0 }
-        let songs = "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs"
+        let songs = if std.os.target() is .Linux {
+            let xcache = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+            if xcache.is_empty() { "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache/bloodify/songs" } else { "$xcache/bloodify/songs" }
+        } else { "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs" }
         provide { librespot.Disk.Mac(songs, KEEP_SONGS) } { run_app(Mode {}, { _ms, _s => true }) }
     }
 }

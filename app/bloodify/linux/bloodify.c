@@ -1,0 +1,882 @@
+// Linux platform implementation of the `bl_*` hooks declared in `app/bloodify/mac/mac.blood`.
+// Mirrors `app/bloodify/mac/bloodify.m` with honest fallbacks for features that depend on macOS
+// or a live desktop environment (Wayland/X11, D-Bus MPRIS, Metal/IOSurface).
+#define _GNU_SOURCE
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
+// Exported by `pkg/ui`'s `linux/shell_linux.c` (real or headless stub).
+extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+
+// ---- wake / host / visibility / test globals
+
+static _Atomic uint64_t g_host = 0;
+static _Atomic bool g_visible = true;
+static _Atomic bool g_pending = false;
+
+static void (*_Atomic g_hook)(void) = NULL;
+void bl_hook(void (*f)(void)) { atomic_store(&g_hook, f); }
+
+// One wake at a time is enough: the window looks at everything when it comes round.
+void bl_wake(void) {
+    void (*f)(void) = atomic_load(&g_hook);
+    if (f) f();
+    uint64_t h = atomic_load(&g_host);
+    if (h && !atomic_exchange(&g_pending, true)) {
+        (void)blood_ui_post_event(h, 0x5001, 0, 0, 0);
+    }
+}
+
+void bl_awake(void) { atomic_store(&g_pending, false); }
+void bl_host(uint64_t host) { atomic_store(&g_host, host); }
+
+// For tests with a window that lies where nobody sees it: it counts as seen while it is open.
+int32_t bl_testing = 0;
+int32_t bl_visible(void) { return atomic_load(&g_visible) || (bl_testing == 1); }
+
+// ---- event & folder-path queues
+
+typedef struct {
+    int32_t what;
+    double value;
+} Said;
+
+#define SAID_CAP 64
+#define PATH_CAP 64
+
+static pthread_mutex_t g_queue_mu = PTHREAD_MUTEX_INITIALIZER;
+static Said g_said[SAID_CAP];
+static uint32_t g_head = 0, g_tail = 0;
+
+static char *g_paths[PATH_CAP];
+static uint32_t g_path_head = 0, g_path_tail = 0;
+
+static void say(int32_t what, double value) {
+    pthread_mutex_lock(&g_queue_mu);
+    if (g_tail - g_head < SAID_CAP) {
+        g_said[g_tail++ % SAID_CAP] = (Said){ what, value };
+    }
+    pthread_mutex_unlock(&g_queue_mu);
+    bl_wake();
+}
+
+static bool push_path(const char *path) {
+    char *copy = strdup(path);
+    if (!copy) return false;
+    bool ok = false;
+    pthread_mutex_lock(&g_queue_mu);
+    if (g_path_tail - g_path_head < PATH_CAP) {
+        g_paths[g_path_tail++ % PATH_CAP] = copy;
+        ok = true;
+    }
+    pthread_mutex_unlock(&g_queue_mu);
+    if (!ok) free(copy);
+    return ok;
+}
+
+int32_t bl_next(double *value) {
+    int32_t what = 0;
+    double v = 0.0;
+    pthread_mutex_lock(&g_queue_mu);
+    if (g_head != g_tail) {
+        Said s = g_said[g_head++ % SAID_CAP];
+        what = s.what;
+        v = s.value;
+    }
+    pthread_mutex_unlock(&g_queue_mu);
+    if (value && what != 0) *value = v;
+    return what;
+}
+
+uint64_t bl_path(uint8_t *out, uint64_t room) {
+    char *p = NULL;
+    pthread_mutex_lock(&g_queue_mu);
+    if (g_path_head != g_path_tail) {
+        p = g_paths[g_path_head++ % PATH_CAP];
+    }
+    pthread_mutex_unlock(&g_queue_mu);
+    if (!p) return 0;
+    uint64_t n = (uint64_t)strlen(p);
+    if (!out || n > room) {
+        free(p);
+        return 0;
+    }
+    memcpy(out, p, (size_t)n);
+    free(p);
+    return n;
+}
+
+// ---- small helpers: env, PATH lookup, safe fork/exec (never shell)
+
+static bool env_nonempty(const char *name) {
+    const char *v = getenv(name);
+    return v != NULL && v[0] != '\0';
+}
+
+static bool has_wayland(void) { return env_nonempty("WAYLAND_DISPLAY"); }
+static bool has_x11(void) { return env_nonempty("DISPLAY"); }
+static bool has_display(void) { return has_wayland() || has_x11(); }
+
+static bool is_executable_file(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    return access(path, X_OK) == 0;
+}
+
+static bool is_dir(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool find_in_path(const char *name) {
+    if (!name || !name[0]) return false;
+    if (strchr(name, '/')) return is_executable_file(name);
+    const char *path = getenv("PATH");
+    if (!path || !path[0]) return false;
+    size_t nlen = strlen(name);
+    const char *p = path;
+    while (*p) {
+        const char *sep = strchr(p, ':');
+        size_t dlen = sep ? (size_t)(sep - p) : strlen(p);
+        if (dlen == 0) {
+            if (is_executable_file(name)) return true;
+        } else if (dlen + 1 + nlen + 1 <= PATH_MAX) {
+            char cand[PATH_MAX];
+            memcpy(cand, p, dlen);
+            cand[dlen] = '/';
+            memcpy(cand + dlen + 1, name, nlen + 1);
+            if (is_executable_file(cand)) return true;
+        }
+        if (!sep) break;
+        p = sep + 1;
+    }
+    return false;
+}
+
+static void redirect_to_devnull(int fd) {
+    int dn = open("/dev/null", fd == STDIN_FILENO ? O_RDONLY : O_WRONLY);
+    if (dn >= 0) {
+        if (dn != fd) {
+            (void)dup2(dn, fd);
+            close(dn);
+        }
+    }
+}
+
+static void reap_pid(pid_t pid) {
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+}
+
+// Double-fork detached exec so children never block the UI thread and never become zombies.
+static bool spawn_detached(char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        (void)setsid();
+        redirect_to_devnull(STDIN_FILENO);
+        redirect_to_devnull(STDOUT_FILENO);
+        redirect_to_devnull(STDERR_FILENO);
+        pid_t grand = fork();
+        if (grand == 0) {
+            execvp(argv[0], argv);
+            _exit(127);
+        }
+        _exit(grand < 0 ? 1 : 0);
+    }
+    reap_pid(pid);
+    return true;
+}
+
+// Writes `len` bytes to `fd`, shielding the calling thread from SIGPIPE without touching
+// process-wide signal dispositions.
+static void write_all_nosigpipe(int fd, const uint8_t *data, uint64_t len) {
+    sigset_t pipe_set, old_set;
+    sigemptyset(&pipe_set);
+    sigaddset(&pipe_set, SIGPIPE);
+    bool masked = pthread_sigmask(SIG_BLOCK, &pipe_set, &old_set) == 0;
+    bool already_pending = false;
+    if (masked) {
+        sigset_t pend;
+        sigemptyset(&pend);
+        if (sigpending(&pend) == 0 && sigismember(&pend, SIGPIPE)) {
+            already_pending = true;
+        }
+    }
+
+    uint64_t off = 0;
+    while (off < len) {
+        size_t chunk = (len - off > 65536) ? 65536 : (size_t)(len - off);
+        ssize_t w = write(fd, data + off, chunk);
+        if (w > 0) {
+            off += (uint64_t)w;
+        } else if (w < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+
+    if (masked) {
+        if (!already_pending) {
+            struct timespec zero = { 0, 0 };
+            (void)sigtimedwait(&pipe_set, NULL, &zero);
+        }
+        (void)pthread_sigmask(SIG_SETMASK, &old_set, NULL);
+    }
+}
+
+// Runs a clipboard writer via double-fork so tools like `wl-copy`/`xclip`/`xsel` can
+// take ownership of the selection without blocking or leaving zombies.
+static bool run_write_stdin(char *const argv[], const uint8_t *data, uint64_t len) {
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) != 0) return false;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return false;
+    }
+    if (pid == 0) {
+        close(pfd[1]);
+        (void)setsid();
+        if (pfd[0] != STDIN_FILENO) {
+            (void)dup2(pfd[0], STDIN_FILENO);
+            close(pfd[0]);
+        }
+        redirect_to_devnull(STDOUT_FILENO);
+        redirect_to_devnull(STDERR_FILENO);
+        pid_t grand = fork();
+        if (grand == 0) {
+            execvp(argv[0], argv);
+            _exit(127);
+        }
+        _exit(grand < 0 ? 1 : 0);
+    }
+    close(pfd[0]);
+    if (data && len > 0) write_all_nosigpipe(pfd[1], data, len);
+    close(pfd[1]);
+    reap_pid(pid);
+    return true;
+}
+
+static bool run_read_stdout(char *const argv[], char *buf, size_t cap, size_t *out_len) {
+    if (!buf || cap == 0 || !out_len) return false;
+    *out_len = 0;
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) != 0) return false;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return false;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        redirect_to_devnull(STDIN_FILENO);
+        if (pfd[1] != STDOUT_FILENO) {
+            (void)dup2(pfd[1], STDOUT_FILENO);
+            close(pfd[1]);
+        }
+        redirect_to_devnull(STDERR_FILENO);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t got = 0;
+    while (got + 1 < cap) {
+        ssize_t r = read(pfd[0], buf + got, cap - 1 - got);
+        if (r > 0) {
+            got += (size_t)r;
+        } else if (r < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    close(pfd[0]);
+    buf[got] = '\0';
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
+    *out_len = got;
+    return true;
+}
+
+// ---- window lifecycle & platform hooks
+
+void bl_before(void) {}
+int32_t bl_follow(void) { return 0; }
+int32_t bl_live(void) { return 0; }
+
+void bl_size(double *w, double *h) {
+    if (w) *w = 0.0;
+    if (h) *h = 0.0;
+}
+
+int32_t bl_setup(uint64_t host) {
+    atomic_store(&g_host, host);
+    return 1;
+}
+
+// Single-instance lockfile via flock(LOCK_EX | LOCK_NB).
+// Held open for the process lifetime; released automatically by the kernel on exit.
+static int g_lock_fd = -1;
+static pid_t g_lock_pid = -1;
+static pthread_mutex_t g_lock_mu = PTHREAD_MUTEX_INITIALIZER;
+
+int32_t bl_alone(void) {
+    pid_t self = getpid();
+    pthread_mutex_lock(&g_lock_mu);
+    if (g_lock_fd >= 0 && g_lock_pid == self) {
+        pthread_mutex_unlock(&g_lock_mu);
+        return 1;
+    }
+    char path[PATH_MAX];
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    int written = 0;
+    if (runtime && runtime[0] == '/' && is_dir(runtime)) {
+        written = snprintf(path, sizeof(path), "%s/bloodify.lock", runtime);
+    } else {
+        written = snprintf(path, sizeof(path), "/tmp/bloodify-%lu.lock", (unsigned long)geteuid());
+    }
+    if (written <= 0 || (size_t)written >= sizeof(path)) {
+        pthread_mutex_unlock(&g_lock_mu);
+        return 1;
+    }
+    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        pthread_mutex_unlock(&g_lock_mu);
+        return 1;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int err = errno;
+        close(fd);
+        pthread_mutex_unlock(&g_lock_mu);
+        if (err == EWOULDBLOCK || err == EAGAIN) return 0;
+        return 1;
+    }
+    g_lock_fd = fd;
+    g_lock_pid = self;
+    pthread_mutex_unlock(&g_lock_mu);
+    return 1;
+}
+
+void bl_lights(int32_t on) { (void)on; }
+void bl_drag(int32_t twice) { (void)twice; }
+void bl_fullscreen(void) {}
+void bl_hide_pointer(void) {}
+
+void bl_front(void) {
+    atomic_store(&g_visible, true);
+    if (bl_testing) bl_testing = 1;
+    bl_wake();
+}
+
+int32_t bl_still(void) { return 0; }
+void bl_busy(int32_t on) { (void)on; }
+
+// Placeholder for future MPRIS2 / single-active-player D-Bus coordination.
+void bl_playing(void) {}
+
+void bl_line(int32_t what, double at, double total, double wake, double zoom, const uint8_t *font, uint64_t n) {
+    (void)what; (void)at; (void)total; (void)wake; (void)zoom; (void)font; (void)n;
+}
+
+// -1.0 keeps the bottom transport bar visible on Linux.
+double bl_test_up = -1.0;
+double bl_pointer_up(void) {
+    if (bl_testing) return bl_test_up;
+    return -1.0;
+}
+
+// ---- clipboard & Soloist key watching
+
+void bl_copy(const uint8_t *s, uint64_t n) {
+    if (!s && n > 0) return;
+    if (has_wayland() && find_in_path("wl-copy")) {
+        char *argv[] = { "wl-copy", NULL };
+        (void)run_write_stdin(argv, s, n);
+    } else if (has_x11() && find_in_path("xclip")) {
+        char *argv[] = { "xclip", "-selection", "clipboard", NULL };
+        (void)run_write_stdin(argv, s, n);
+    } else if (has_x11() && find_in_path("xsel")) {
+        char *argv[] = { "xsel", "--clipboard", "--input", NULL };
+        (void)run_write_stdin(argv, s, n);
+    }
+}
+
+static bool read_clipboard(char *buf, size_t cap, size_t *out_len) {
+    if (has_wayland() && find_in_path("wl-paste")) {
+        char *argv[] = { "wl-paste", "--no-newline", NULL };
+        return run_read_stdout(argv, buf, cap, out_len);
+    }
+    if (has_x11() && find_in_path("xclip")) {
+        char *argv[] = { "xclip", "-selection", "clipboard", "-o", NULL };
+        return run_read_stdout(argv, buf, cap, out_len);
+    }
+    if (has_x11() && find_in_path("xsel")) {
+        char *argv[] = { "xsel", "--clipboard", "--output", NULL };
+        return run_read_stdout(argv, buf, cap, out_len);
+    }
+    return false;
+}
+
+static uint64_t fnv1a_64(const char *s, size_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint64_t)(unsigned char)s[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static bool is_spak_char(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+           c == '_' || c == '.' || c == '~' || c == '+' || c == '/' || c == '=' || c == '-';
+}
+
+// Matches `^spak_[A-Za-z0-9_.~+/=-]{12,400}$` from `bloodify.m`.
+static bool is_valid_spak(const char *s, size_t len) {
+    if (len < 5 + 12 || len > 5 + 400) return false;
+    if (memcmp(s, "spak_", 5) != 0) return false;
+    for (size_t i = 5; i < len; i++) {
+        if (!is_spak_char((unsigned char)s[i])) return false;
+    }
+    return true;
+}
+
+static pthread_mutex_t g_key_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool g_key_watching = false;
+static uint64_t g_key_hash = 0;
+static size_t g_key_len = 0;
+
+void bl_key_watch(void) {
+    char buf[1024];
+    size_t len = 0;
+    if (!read_clipboard(buf, sizeof(buf), &len)) {
+        pthread_mutex_lock(&g_key_mu);
+        g_key_watching = false;
+        g_key_hash = 0;
+        g_key_len = 0;
+        pthread_mutex_unlock(&g_key_mu);
+        return;
+    }
+    pthread_mutex_lock(&g_key_mu);
+    g_key_watching = true;
+    g_key_hash = fnv1a_64(buf, len);
+    g_key_len = len;
+    pthread_mutex_unlock(&g_key_mu);
+}
+
+uint64_t bl_key_copied(uint8_t *out, uint64_t n) {
+    if (!out || n == 0) return 0;
+    pthread_mutex_lock(&g_key_mu);
+    bool watching = g_key_watching;
+    uint64_t prev_hash = g_key_hash;
+    size_t prev_len = g_key_len;
+    pthread_mutex_unlock(&g_key_mu);
+    if (!watching) return 0;
+
+    char buf[1024];
+    size_t len = 0;
+    if (!read_clipboard(buf, sizeof(buf), &len)) return 0;
+
+    uint64_t hash = fnv1a_64(buf, len);
+    if (len == prev_len && hash == prev_hash) return 0;
+
+    pthread_mutex_lock(&g_key_mu);
+    g_key_hash = hash;
+    g_key_len = len;
+    pthread_mutex_unlock(&g_key_mu);
+
+    size_t start = 0;
+    while (start < len && isspace((unsigned char)buf[start])) start++;
+    size_t end = len;
+    while (end > start && isspace((unsigned char)buf[end - 1])) end--;
+    size_t tlen = end - start;
+    if (!is_valid_spak(buf + start, tlen) || tlen > n) return 0;
+    memcpy(out, buf + start, tlen);
+    return (uint64_t)tlen;
+}
+
+// ---- folder picker (best-effort zenity / kdialog on a background thread)
+
+static _Atomic bool g_folder_busy = false;
+
+static void *folder_thread(void *arg) {
+    (void)arg;
+    char buf[PATH_MAX];
+    size_t len = 0;
+    bool ok = false;
+    if (find_in_path("zenity")) {
+        char *argv[] = { "zenity", "--file-selection", "--directory", "--title=Choose folders with songs", NULL };
+        ok = run_read_stdout(argv, buf, sizeof(buf), &len);
+    } else if (find_in_path("kdialog")) {
+        const char *home = getenv("HOME");
+        if (!home || !home[0]) home = "/";
+        char *argv[] = { "kdialog", "--getexistingdirectory", (char *)home, "--title", "Choose folders with songs", NULL };
+        ok = run_read_stdout(argv, buf, sizeof(buf), &len);
+    }
+    if (ok) {
+        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) buf[--len] = '\0';
+        if (len > 0 && push_path(buf)) say(40, 0.0);
+    }
+    atomic_store(&g_folder_busy, false);
+    return NULL;
+}
+
+void bl_folder(void) {
+    if (!has_display()) return;
+    if (!find_in_path("zenity") && !find_in_path("kdialog")) return;
+    if (atomic_exchange(&g_folder_busy, true)) return;
+    pthread_t th;
+    if (pthread_create(&th, NULL, folder_thread, NULL) == 0) {
+        pthread_detach(th);
+    } else {
+        atomic_store(&g_folder_busy, false);
+    }
+}
+
+// ---- browse & reveal via xdg-open (no shell, strict URL validation)
+
+static bool is_valid_http_url(const char *s, size_t len) {
+    size_t scheme_len = 0;
+    if (len > 7 && strncmp(s, "http://", 7) == 0) {
+        scheme_len = 7;
+    } else if (len > 8 && strncmp(s, "https://", 8) == 0) {
+        scheme_len = 8;
+    } else {
+        return false;
+    }
+    if (len <= scheme_len || len >= 4096) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == 0x7f) return false;
+    }
+    return true;
+}
+
+void bl_browse(const uint8_t *s, uint64_t n) {
+    if (!s || n == 0 || n >= 4096) return;
+    if (!has_display() || !find_in_path("xdg-open")) return;
+    char url[4096];
+    memcpy(url, s, (size_t)n);
+    url[n] = '\0';
+    if (!is_valid_http_url(url, (size_t)n)) return;
+    char *argv[] = { "xdg-open", url, NULL };
+    (void)spawn_detached(argv);
+}
+
+void bl_reveal(const uint8_t *s, uint64_t n) {
+    if (!s || n == 0 || n >= PATH_MAX) return;
+    if (!has_display() || !find_in_path("xdg-open")) return;
+    char path[PATH_MAX];
+    for (uint64_t i = 0; i < n; i++) {
+        unsigned char c = s[i];
+        if (c < 0x20 || c == 0x7f) return;
+    }
+    memcpy(path, s, (size_t)n);
+    path[n] = '\0';
+    if (path[0] == '-') return;
+
+    struct stat st;
+    if (stat(path, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        char *slash = strrchr(path, '/');
+        if (slash == path) {
+            path[1] = '\0';
+        } else if (slash) {
+            *slash = '\0';
+        } else {
+            return;
+        }
+    }
+    if (!is_dir(path)) return;
+    char *argv[] = { "xdg-open", path, NULL };
+    (void)spawn_detached(argv);
+}
+
+// ---- Now Playing metadata (stored in memory; ready for a future MPRIS2 D-Bus consumer)
+
+typedef struct {
+    char name[512];
+    char by[512];
+    char album[512];
+    double length;
+    double at;
+    int32_t state;
+    uint8_t *art_rgba;
+    size_t art_len;
+    uint32_t art_side;
+} NowMeta;
+
+static pthread_mutex_t g_now_mu = PTHREAD_MUTEX_INITIALIZER;
+static NowMeta g_now;
+
+static void copy_bounded(char *dst, size_t cap, const uint8_t *src, uint64_t n) {
+    if (cap == 0) return;
+    if (!src || n == 0) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t len = (n < cap - 1) ? (size_t)n : (cap - 1);
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, const uint8_t *album, uint64_t an, double length, double at, int32_t state) {
+    pthread_mutex_lock(&g_now_mu);
+    if (state == 0) {
+        g_now.name[0] = '\0';
+        g_now.by[0] = '\0';
+        g_now.album[0] = '\0';
+        g_now.length = 0.0;
+        g_now.at = 0.0;
+        g_now.state = 0;
+    } else {
+        copy_bounded(g_now.name, sizeof(g_now.name), name, nn);
+        copy_bounded(g_now.by, sizeof(g_now.by), by, bn);
+        copy_bounded(g_now.album, sizeof(g_now.album), album, an);
+        g_now.length = length;
+        g_now.at = at;
+        g_now.state = state;
+    }
+    pthread_mutex_unlock(&g_now_mu);
+}
+
+void bl_art(const uint8_t *rgba, uint64_t n, uint32_t side) {
+    pthread_mutex_lock(&g_now_mu);
+    free(g_now.art_rgba);
+    g_now.art_rgba = NULL;
+    g_now.art_len = 0;
+    g_now.art_side = 0;
+    if (rgba && side > 0 && side <= 4096 && n == (uint64_t)side * (uint64_t)side * 4u) {
+        uint8_t *copy = (uint8_t *)malloc((size_t)n);
+        if (copy) {
+            memcpy(copy, rgba, (size_t)n);
+            g_now.art_rgba = copy;
+            g_now.art_len = (size_t)n;
+            g_now.art_side = side;
+        }
+    }
+    pthread_mutex_unlock(&g_now_mu);
+}
+
+// ---- textures (no Metal/IOSurface texture sharing on Linux)
+
+int32_t bl_textures(uint64_t w, uint64_t h, uint64_t *out, uint64_t n) {
+    (void)w; (void)h;
+    if (out) {
+        for (uint64_t i = 0; i < n; i++) out[i] = 0;
+    }
+    return 0;
+}
+
+void bl_texture_free(uint64_t t) { (void)t; }
+
+// ---- diagnostics & process info
+
+static double mono_seconds(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+int32_t bl_pid(void) { return (int32_t)getpid(); }
+
+#define STEP_CAP 40
+#define STEP_TEXT_CAP 256
+
+typedef struct {
+    double when;
+    char text[STEP_TEXT_CAP];
+} Step;
+
+static pthread_mutex_t g_steps_mu = PTHREAD_MUTEX_INITIALIZER;
+static Step g_steps[STEP_CAP];
+static size_t g_step_head = 0;
+static size_t g_step_count = 0;
+
+void bl_step(const uint8_t *s, uint64_t n) {
+    if (!s || n == 0) return;
+    uint64_t start = 0;
+    uint64_t end = n;
+    while (start < end && (s[start] == '+' || s[start] == ' ')) start++;
+    while (end > start && (s[end - 1] == '+' || s[end - 1] == ' ')) end--;
+
+    // Strip leading "<n> ms: " prefix when present, matching `bloodify.m`.
+    for (uint64_t i = start; i + 5 <= end; i++) {
+        if (memcmp(s + i, " ms: ", 5) == 0) {
+            start = i + 5;
+            break;
+        }
+    }
+
+    Step entry;
+    entry.when = mono_seconds();
+    size_t tlen = (end - start < STEP_TEXT_CAP - 1) ? (size_t)(end - start) : (STEP_TEXT_CAP - 1);
+    if (tlen > 0) memcpy(entry.text, s + start, tlen);
+    entry.text[tlen] = '\0';
+
+    pthread_mutex_lock(&g_steps_mu);
+    size_t idx = (g_step_head + g_step_count) % STEP_CAP;
+    g_steps[idx] = entry;
+    if (g_step_count < STEP_CAP) {
+        g_step_count++;
+    } else {
+        g_step_head = (g_step_head + 1) % STEP_CAP;
+    }
+    pthread_mutex_unlock(&g_steps_mu);
+}
+
+void bl_details(const uint8_t *why, uint64_t n) {
+    char out[16384];
+    size_t off = 0;
+    struct utsname u;
+    memset(&u, 0, sizeof(u));
+    (void)uname(&u);
+
+    int hdr = snprintf(out, sizeof(out), "Bloodify, Linux (%s %s %s)\n", u.sysname, u.release, u.machine);
+    if (hdr > 0) off = (size_t)hdr < sizeof(out) ? (size_t)hdr : sizeof(out) - 1;
+
+    if (why && n > 0 && off + 1 < sizeof(out)) {
+        size_t wlen = (n < sizeof(out) - off - 2) ? (size_t)n : (sizeof(out) - off - 2);
+        memcpy(out + off, why, wlen);
+        off += wlen;
+        out[off++] = '\n';
+        out[off] = '\0';
+    }
+
+    int sep = snprintf(out + off, sizeof(out) - off, "Steps, in seconds before now:\n");
+    if (sep > 0) {
+        size_t slen = (size_t)sep;
+        off = (off + slen < sizeof(out)) ? (off + slen) : sizeof(out) - 1;
+    }
+
+    double now = mono_seconds();
+    pthread_mutex_lock(&g_steps_mu);
+    for (size_t i = 0; i < g_step_count && off + 1 < sizeof(out); i++) {
+        const Step *st = &g_steps[(g_step_head + i) % STEP_CAP];
+        int line = snprintf(out + off, sizeof(out) - off, "%8.1f  %s\n", now - st->when, st->text);
+        if (line > 0) {
+            size_t llen = (size_t)line;
+            off = (off + llen < sizeof(out)) ? (off + llen) : sizeof(out) - 1;
+        }
+    }
+    pthread_mutex_unlock(&g_steps_mu);
+
+    bl_copy((const uint8_t *)out, (uint64_t)off);
+}
+
+// Resolves directory containing `fonts/` beside `/proc/self/exe` or in `../share/bloodify/`.
+uint64_t bl_resources(uint8_t *out, uint64_t room) {
+    if (!out || room == 0) return 0;
+    char exe[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) return 0;
+    exe[n] = '\0';
+    char *slash = strrchr(exe, '/');
+    if (!slash) return 0;
+    if (slash == exe) {
+        exe[1] = '\0';
+    } else {
+        *slash = '\0';
+    }
+
+    char cand[PATH_MAX];
+    char probe[PATH_MAX];
+    char resolved[PATH_MAX];
+    const char *chosen = NULL;
+
+    // 1. Sibling `fonts/` next to the binary.
+    if (snprintf(probe, sizeof(probe), "%s/fonts", exe) < (int)sizeof(probe) && is_dir(probe)) {
+        chosen = exe;
+    }
+    // 2. `<exe_dir>/../share/bloodify/fonts`.
+    if (!chosen && snprintf(cand, sizeof(cand), "%s/../share/bloodify", exe) < (int)sizeof(cand)) {
+        if (snprintf(probe, sizeof(probe), "%s/fonts", cand) < (int)sizeof(probe) && is_dir(probe)) {
+            if (realpath(cand, resolved)) {
+                chosen = resolved;
+            } else {
+                chosen = cand;
+            }
+        }
+    }
+    if (!chosen) return 0;
+    uint64_t len = (uint64_t)strlen(chosen);
+    if (len > room) return 0;
+    memcpy(out, chosen, (size_t)len);
+    return len;
+}
+
+static bool read_proc_kb(const char *path, const char *key, double *out_kb) {
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    size_t klen = strlen(key);
+    char line[256];
+    bool found = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, key, klen) == 0) {
+            char *p = line + klen;
+            while (*p == ' ' || *p == '\t') p++;
+            char *end = NULL;
+            double v = strtod(p, &end);
+            if (end != p && v >= 0.0) {
+                *out_kb = v;
+                found = true;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+double bl_memory(void) {
+    double kb = 0.0;
+    if (read_proc_kb("/proc/self/smaps_rollup", "Pss:", &kb)) return kb / 1024.0;
+    if (read_proc_kb("/proc/self/smaps_rollup", "Rss:", &kb)) return kb / 1024.0;
+    if (read_proc_kb("/proc/self/status", "VmRSS:", &kb)) return kb / 1024.0;
+    return 0.0;
+}
+
+double bl_cpu(void) {
+    struct rusage r;
+    if (getrusage(RUSAGE_SELF, &r) != 0) return 0.0;
+    return (double)r.ru_utime.tv_sec + (double)r.ru_stime.tv_sec +
+           (double)(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6;
+}
+
+void bl_give_back(void) {
+#ifdef __GLIBC__
+    (void)malloc_trim(0);
+#endif
+}
+
+// Everything is saved before `bl_leave()` is called; exit without waiting on network threads.
+void bl_leave(void) { _exit(0); }
