@@ -3,6 +3,8 @@ namespace visuals.linux
 priv fn drawn(v: visuals.Visual, ear: visuals.Ear, w: u64, h: u64, times: u64) -> Vec<u8> needs { Gpu } fails { NoStage, visuals.Problem } {
     let s = Stage.open(v, w, h)?
     defer Stage.close(move s)
+    // Without a GPU the processor draws, and takes its time.
+    s.limit = 10.0
     for i in 0..times {
         let params = v.pack([], [], ear.signals())?
         let _ = s.draw(ear, params, i.to_f32() / 60.0, .None)?
