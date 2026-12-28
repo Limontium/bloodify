@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #define SM_NO_ENTRY 1
+// The speaker and the tap keep one clock (`node.group`): then neither runs away from the other.
+#define SM_GROUP "bloodify.%d"
 
 struct sm_file;
 struct sm_file_info {

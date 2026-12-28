@@ -192,12 +192,3 @@ test "linux: MP3 decode, seek, and ID3v2 through Blood FFI" {
         assert same_bits(t_pcm, all)
     }
 }
-
-test "linux: process tap reports honest ENOSYS for real pid" {
-    provide { Mac } {
-        let t = Tap.open(1234)?
-        defer t.close()
-        let st = t.state()
-        assert !st.open && st.error == 38
-    }
-}

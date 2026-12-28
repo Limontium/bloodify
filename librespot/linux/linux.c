@@ -1518,28 +1518,22 @@ static size_t parse_os_release_key(const char *buf, size_t len, const char *key,
     return 0;
 }
 
+// The kernel's version, a space, and the system's: "6.8.0 24.04".
 size_t bm_os_version(uint8_t *out, size_t cap) {
-    if (!out || cap == 0) return 0;
+    struct utsname u;
+    char text[4096] = "", version[32] = "0", all[128];
+    if (!out || !cap || uname(&u)) return 0;
     int fd = open("/etc/os-release", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
-        char buf[4096];
-        ssize_t n = read(fd, buf, sizeof(buf) - 1);
+        ssize_t n = read(fd, text, sizeof text - 1);
         close(fd);
-        if (n > 0) {
-            buf[n] = '\0';
-            size_t r = parse_os_release_key(buf, (size_t)n, "PRETTY_NAME", out, cap);
-            if (r > 0) return r;
-            r = parse_os_release_key(buf, (size_t)n, "VERSION_ID", out, cap);
-            if (r > 0) return r;
-        }
+        size_t r = n > 0 ? parse_os_release_key(text, (size_t)n, "VERSION_ID", (uint8_t *)version, sizeof version - 1) : 0;
+        if (r) version[r] = 0;
     }
-    struct utsname u;
-    if (uname(&u) == 0) {
-        char line[256];
-        int n = snprintf(line, sizeof(line), "%s %s", u.sysname, u.release);
-        if (n > 0) return copy_out_exact(line, (size_t)n, out, cap);
-    }
-    return 0;
+    int n = snprintf(all, sizeof all, "%.64s %s", u.release, version);
+    size_t k = n < 0 ? 0 : (size_t)n < cap ? (size_t)n : cap;
+    memcpy(out, all, k);
+    return k;
 }
 
 // ---- Disk cache (40 lowercase hex digits + .song/.fact/.temp), background serial writer + LRU eviction

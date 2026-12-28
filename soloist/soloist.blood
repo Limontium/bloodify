@@ -241,7 +241,7 @@ priv fn run(mut s: Soloist) needs { World } {
 priv fn look_for_build(mut s: Soloist, quiet: bool) needs { World } {
     s.looked = today()
     if s.fetch is .Some(f) { librespot.Web.drop(f.h) }
-    s.fetch = .Some(Fetch { h: librespot.Web.start(librespot.Request { url: DOWNLOAD, timeout_ms: 30_000, gentle: quiet }), packed: [], quiet })
+    s.fetch = .Some(Fetch { h: librespot.Web.start(librespot.Request { url: download(), timeout_ms: 30_000, gentle: quiet }), packed: [], quiet })
     if !quiet { become(mut s, .Fetching { done: 0, total: 0 }) }
 }
 

@@ -929,11 +929,11 @@ static void test_speaker(void) {
 static void test_tap(void) {
     struct sm_tap_state st;
 
-    // Real PID -> honest unsupported
+    // A process that plays nothing: with PipeWire or without, nothing opens
     struct sm_tap *real = sm_tap_new(1234, true);
     CHECK(real != NULL);
     sm_tap_state(real, &st);
-    CHECK(!st.open && st.error == ENOSYS);
+    CHECK(!st.open);
     sm_tap_free(real);
 
     // PID 0 -> in-memory ring buffer works for tests

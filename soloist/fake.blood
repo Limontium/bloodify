@@ -5,7 +5,7 @@ namespace soloist.fake
 /// Spotify's download is one on this machine; everything else goes as it is.
 priv layer Near(move port: str): librespot.Web needs { librespot.Web } {
     fn start(r: librespot.Request) -> u64 {
-        let q = librespot.Request { url: if r.url == soloist.DOWNLOAD { "http://127.0.0.1:$port/soloist.tar.gz" } else { r.url.clone() }, method: r.method.clone(), timeout_ms: r.timeout_ms, gentle: r.gentle }
+        let q = librespot.Request { url: if r.url == soloist.download() { "http://127.0.0.1:$port/soloist.tar.gz" } else { r.url.clone() }, method: r.method.clone(), timeout_ms: r.timeout_ms, gentle: r.gentle }
         librespot.Web.start(q)
     }
     ..

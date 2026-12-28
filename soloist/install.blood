@@ -1,8 +1,8 @@
 /// Spotify's program on this Mac: fetched from Spotify, unpacked beside the old one, and used only when it bears Spotify's
-/// signature. Every build works for 90 days from the day it was built.
+/// signature. For Linux Spotify signs none: there it is HTTPS alone that says whose it is. Every build works for 90 days from the day it was built.
 namespace soloist
 
-pub const DOWNLOAD: str = "https://soloist-builds.spotifycdn.com/soloist_release_osx_arm64.tar.gz"
+pub fn download() -> str { "https://soloist-builds.spotifycdn.com/soloist_release_${if !(std.os.target() is .Linux) { "osx_arm64" } else if std.os.host_arch_raw() is .Some(.Aarch64) { "arm64" } else { "x86_64" }}.tar.gz" }
 /// Spotify's Developer ID, as Apple gave it out, and this program of theirs.
 priv const SIGNER: str = "=identifier \"com.spotify.soloist\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"2FNC3A47ZF\""
 priv const LIFE_DAYS: i64 = 90
@@ -41,7 +41,7 @@ priv fn last_day(version: str) -> Option<i64> {
 priv fn check(folder: str, signed: bool) -> Option<i64> needs { std.sys.Process, std.sys.Fs, librespot.Journal } {
     let program = "$folder/soloist"
     if !(std.sys.Fs.exists(program) ?? false) { return .None }
-    if signed && tool("/usr/bin/codesign", ["--verify", "--strict", "-R", SIGNER, program.clone()]) is .None { return .None }
+    if signed && !(std.os.target() is .Linux) && tool("/usr/bin/codesign", ["--verify", "--strict", "-R", SIGNER, program.clone()]) is .None { return .None }
     last_day(tool(program, ["--version"]) ?? return .None)
 }
 

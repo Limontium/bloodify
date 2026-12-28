@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <spa/param/audio/format-utils.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -345,7 +346,10 @@ int32_t sm_speaker_connect(struct sm_speaker *s) {
         return err;
     }
 
+    char group[64];
+    snprintf(group, sizeof group, SM_GROUP, (int)getpid());
     struct pw_properties *props = pw_properties_new(
+        PW_KEY_NODE_GROUP, group,
         PW_KEY_MEDIA_TYPE, "Audio",
         PW_KEY_MEDIA_CATEGORY, "Playback",
         PW_KEY_MEDIA_ROLE, "Music",
