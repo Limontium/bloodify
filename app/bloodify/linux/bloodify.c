@@ -24,6 +24,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <gio/gio.h>
+#include <glib.h>
+
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -339,8 +342,11 @@ void bl_size(double *w, double *h) {
     if (h) *h = 0.0;
 }
 
+static void mpris_start(void);
+
 int32_t bl_setup(uint64_t host) {
     atomic_store(&g_host, host);
+    mpris_start();
     return 1;
 }
 
@@ -401,7 +407,7 @@ void bl_front(void) {
 int32_t bl_still(void) { return 0; }
 void bl_busy(int32_t on) { (void)on; }
 
-// Placeholder for future MPRIS2 / single-active-player D-Bus coordination.
+// On Linux, MPRIS2 `PropertiesChanged` is emitted from `bl_now`.
 void bl_playing(void) {}
 
 void bl_line(int32_t what, double at, double total, double wake, double zoom, const uint8_t *font, uint64_t n) {
@@ -621,7 +627,7 @@ void bl_reveal(const uint8_t *s, uint64_t n) {
     (void)spawn_detached(argv);
 }
 
-// ---- Now Playing metadata (stored in memory; ready for a future MPRIS2 D-Bus consumer)
+// ---- Now Playing metadata & MPRIS2 (GDBus / gio-2.0)
 
 typedef struct {
     char name[512];
@@ -629,6 +635,8 @@ typedef struct {
     char album[512];
     double length;
     double at;
+    double at_mono;
+    uint64_t track_seq;
     int32_t state;
     uint8_t *art_rgba;
     size_t art_len;
@@ -637,6 +645,8 @@ typedef struct {
 
 static pthread_mutex_t g_now_mu = PTHREAD_MUTEX_INITIALIZER;
 static NowMeta g_now;
+
+static double mono_seconds(void);
 
 static void copy_bounded(char *dst, size_t cap, const uint8_t *src, uint64_t n) {
     if (cap == 0) return;
@@ -649,24 +659,44 @@ static void copy_bounded(char *dst, size_t cap, const uint8_t *src, uint64_t n) 
     dst[len] = '\0';
 }
 
+static void mpris_notify_changed(void);
+
 void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, const uint8_t *album, uint64_t an, double length, double at, int32_t state) {
+    bool changed = false;
     pthread_mutex_lock(&g_now_mu);
     if (state == 0) {
+        changed = g_now.state != 0 || g_now.name[0] != '\0';
         g_now.name[0] = '\0';
         g_now.by[0] = '\0';
         g_now.album[0] = '\0';
         g_now.length = 0.0;
         g_now.at = 0.0;
+        g_now.at_mono = mono_seconds();
         g_now.state = 0;
     } else {
-        copy_bounded(g_now.name, sizeof(g_now.name), name, nn);
-        copy_bounded(g_now.by, sizeof(g_now.by), by, bn);
-        copy_bounded(g_now.album, sizeof(g_now.album), album, an);
-        g_now.length = length;
+        char new_name[512], new_by[512], new_album[512];
+        copy_bounded(new_name, sizeof(new_name), name, nn);
+        copy_bounded(new_by, sizeof(new_by), by, bn);
+        copy_bounded(new_album, sizeof(new_album), album, an);
+        bool track_changed = strcmp(g_now.name, new_name) != 0 ||
+                             strcmp(g_now.by, new_by) != 0 ||
+                             strcmp(g_now.album, new_album) != 0 ||
+                             g_now.length != length;
+        if (track_changed) {
+            g_now.track_seq++;
+            memcpy(g_now.name, new_name, sizeof(g_now.name));
+            memcpy(g_now.by, new_by, sizeof(g_now.by));
+            memcpy(g_now.album, new_album, sizeof(g_now.album));
+            g_now.length = length;
+            changed = true;
+        }
+        if (g_now.state != state) changed = true;
         g_now.at = at;
+        g_now.at_mono = mono_seconds();
         g_now.state = state;
     }
     pthread_mutex_unlock(&g_now_mu);
+    if (changed) mpris_notify_changed();
 }
 
 void bl_art(const uint8_t *rgba, uint64_t n, uint32_t side) {
@@ -685,6 +715,359 @@ void bl_art(const uint8_t *rgba, uint64_t n, uint32_t side) {
         }
     }
     pthread_mutex_unlock(&g_now_mu);
+}
+
+static const gchar g_mpris_xml[] =
+    "<node>"
+    "  <interface name='org.mpris.MediaPlayer2'>"
+    "    <method name='Raise'/>"
+    "    <method name='Quit'/>"
+    "    <property name='CanQuit' type='b' access='read'/>"
+    "    <property name='CanRaise' type='b' access='read'/>"
+    "    <property name='HasTrackList' type='b' access='read'/>"
+    "    <property name='Identity' type='s' access='read'/>"
+    "    <property name='DesktopEntry' type='s' access='read'/>"
+    "    <property name='SupportedUriSchemes' type='as' access='read'/>"
+    "    <property name='SupportedMimeTypes' type='as' access='read'/>"
+    "  </interface>"
+    "  <interface name='org.mpris.MediaPlayer2.Player'>"
+    "    <method name='Next'/>"
+    "    <method name='Previous'/>"
+    "    <method name='Pause'/>"
+    "    <method name='PlayPause'/>"
+    "    <method name='Stop'/>"
+    "    <method name='Play'/>"
+    "    <method name='Seek'>"
+    "      <arg direction='in' name='Offset' type='x'/>"
+    "    </method>"
+    "    <method name='SetPosition'>"
+    "      <arg direction='in' name='TrackId' type='o'/>"
+    "      <arg direction='in' name='Position' type='x'/>"
+    "    </method>"
+    "    <signal name='Seeked'>"
+    "      <arg name='Position' type='x'/>"
+    "    </signal>"
+    "    <property name='PlaybackStatus' type='s' access='read'/>"
+    "    <property name='Rate' type='d' access='read'/>"
+    "    <property name='Metadata' type='a{sv}' access='read'/>"
+    "    <property name='MinimumRate' type='d' access='read'/>"
+    "    <property name='MaximumRate' type='d' access='read'/>"
+    "    <property name='Position' type='x' access='read'/>"
+    "    <property name='CanGoNext' type='b' access='read'/>"
+    "    <property name='CanGoPrevious' type='b' access='read'/>"
+    "    <property name='CanPlay' type='b' access='read'/>"
+    "    <property name='CanPause' type='b' access='read'/>"
+    "    <property name='CanSeek' type='b' access='read'/>"
+    "    <property name='CanControl' type='b' access='read'/>"
+    "  </interface>"
+    "</node>";
+
+static pthread_mutex_t g_mpris_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool g_mpris_started = false;
+static _Atomic bool g_mpris_dirty = false;
+static GMainContext *g_mpris_ctx = NULL;
+static GDBusConnection *g_mpris_conn = NULL;
+
+static const char *mpris_status_str(int32_t state) {
+    if (state == 1) return "Playing";
+    if (state == 2) return "Paused";
+    return "Stopped";
+}
+
+static double mpris_position_locked(void) {
+    double pos = g_now.at;
+    if (g_now.state == 1 && g_now.at_mono > 0.0) {
+        double dt = mono_seconds() - g_now.at_mono;
+        if (dt > 0.0) pos += dt;
+    }
+    if (pos < 0.0) pos = 0.0;
+    if (g_now.length > 0.0 && pos > g_now.length) pos = g_now.length;
+    return pos;
+}
+
+static GVariant *mpris_build_metadata(void) {
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+
+    pthread_mutex_lock(&g_now_mu);
+    int32_t state = g_now.state;
+    uint64_t seq = g_now.track_seq;
+    double length = g_now.length;
+    char name[512], by[512], album[512];
+    memcpy(name, g_now.name, sizeof(name));
+    memcpy(by, g_now.by, sizeof(by));
+    memcpy(album, g_now.album, sizeof(album));
+    pthread_mutex_unlock(&g_now_mu);
+
+    char track_id[96];
+    if (state == 0 || name[0] == '\0') {
+        g_variant_builder_add(&b, "{sv}", "mpris:trackid",
+                              g_variant_new_object_path("/org/mpris/MediaPlayer2/TrackList/NoTrack"));
+        return g_variant_builder_end(&b);
+    }
+
+    snprintf(track_id, sizeof(track_id), "/org/mpris/MediaPlayer2/Track/%llu",
+             (unsigned long long)(seq ? seq : 1));
+    g_variant_builder_add(&b, "{sv}", "mpris:trackid", g_variant_new_object_path(track_id));
+    if (length > 0.0) {
+        g_variant_builder_add(&b, "{sv}", "mpris:length",
+                              g_variant_new_int64((gint64)(length * 1e6)));
+    }
+    if (name[0] != '\0') {
+        g_variant_builder_add(&b, "{sv}", "xesam:title", g_variant_new_string(name));
+    }
+    if (by[0] != '\0') {
+        const gchar *artists[] = { by, NULL };
+        g_variant_builder_add(&b, "{sv}", "xesam:artist", g_variant_new_strv(artists, 1));
+    }
+    if (album[0] != '\0') {
+        g_variant_builder_add(&b, "{sv}", "xesam:album", g_variant_new_string(album));
+    }
+    return g_variant_builder_end(&b);
+}
+
+static void mpris_emit_seeked(GDBusConnection *conn, gint64 pos_us) {
+    (void)g_dbus_connection_emit_signal(
+        conn, NULL, "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player", "Seeked",
+        g_variant_new("(x)", pos_us), NULL);
+}
+
+static void mpris_root_method(GDBusConnection *conn, const gchar *sender, const gchar *path,
+                              const gchar *iface, const gchar *method, GVariant *params,
+                              GDBusMethodInvocation *inv, gpointer user_data) {
+    (void)conn; (void)sender; (void)path; (void)iface; (void)params; (void)user_data;
+    if (g_strcmp0(method, "Raise") == 0) {
+        bl_front();
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Quit") == 0) {
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.freedesktop.DBus.Error.UnknownMethod", "Unknown method");
+    }
+}
+
+static GVariant *mpris_root_get_prop(GDBusConnection *conn, const gchar *sender, const gchar *path,
+                                     const gchar *iface, const gchar *prop, GError **error,
+                                     gpointer user_data) {
+    (void)conn; (void)sender; (void)path; (void)iface; (void)error; (void)user_data;
+    if (g_strcmp0(prop, "CanQuit") == 0) return g_variant_new_boolean(FALSE);
+    if (g_strcmp0(prop, "CanRaise") == 0) return g_variant_new_boolean(TRUE);
+    if (g_strcmp0(prop, "HasTrackList") == 0) return g_variant_new_boolean(FALSE);
+    if (g_strcmp0(prop, "Identity") == 0) return g_variant_new_string("Bloodify");
+    if (g_strcmp0(prop, "DesktopEntry") == 0) return g_variant_new_string("bloodify");
+    if (g_strcmp0(prop, "SupportedUriSchemes") == 0) {
+        const gchar *schemes[] = { "spotify", NULL };
+        return g_variant_new_strv(schemes, 1);
+    }
+    if (g_strcmp0(prop, "SupportedMimeTypes") == 0) {
+        const gchar *mimes[] = { NULL };
+        return g_variant_new_strv(mimes, 0);
+    }
+    return NULL;
+}
+
+static void mpris_player_method(GDBusConnection *conn, const gchar *sender, const gchar *path,
+                                const gchar *iface, const gchar *method, GVariant *params,
+                                GDBusMethodInvocation *inv, gpointer user_data) {
+    (void)sender; (void)path; (void)iface; (void)user_data;
+    if (g_strcmp0(method, "PlayPause") == 0) {
+        say(1, 0.0);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Next") == 0) {
+        say(2, 0.0);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Previous") == 0) {
+        say(3, 0.0);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Play") == 0) {
+        say(4, 0.0);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Pause") == 0 || g_strcmp0(method, "Stop") == 0) {
+        say(5, 0.0);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "Seek") == 0) {
+        gint64 offset_us = 0;
+        g_variant_get(params, "(x)", &offset_us);
+        pthread_mutex_lock(&g_now_mu);
+        double target = mpris_position_locked() + (double)offset_us / 1e6;
+        if (target < 0.0) target = 0.0;
+        if (g_now.length > 0.0 && target > g_now.length) target = g_now.length;
+        pthread_mutex_unlock(&g_now_mu);
+        say(6, target);
+        mpris_emit_seeked(conn, (gint64)(target * 1e6));
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (g_strcmp0(method, "SetPosition") == 0) {
+        const gchar *tid = NULL;
+        gint64 pos_us = 0;
+        g_variant_get(params, "(&ox)", &tid, &pos_us);
+        if (pos_us >= 0) {
+            double target = (double)pos_us / 1e6;
+            pthread_mutex_lock(&g_now_mu);
+            if (g_now.length > 0.0 && target > g_now.length) target = g_now.length;
+            pthread_mutex_unlock(&g_now_mu);
+            say(6, target);
+            mpris_emit_seeked(conn, (gint64)(target * 1e6));
+        }
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.freedesktop.DBus.Error.UnknownMethod", "Unknown method");
+    }
+}
+
+static GVariant *mpris_player_get_prop(GDBusConnection *conn, const gchar *sender, const gchar *path,
+                                       const gchar *iface, const gchar *prop, GError **error,
+                                       gpointer user_data) {
+    (void)conn; (void)sender; (void)path; (void)iface; (void)error; (void)user_data;
+    if (g_strcmp0(prop, "PlaybackStatus") == 0) {
+        pthread_mutex_lock(&g_now_mu);
+        int32_t state = g_now.state;
+        pthread_mutex_unlock(&g_now_mu);
+        return g_variant_new_string(mpris_status_str(state));
+    }
+    if (g_strcmp0(prop, "Metadata") == 0) return mpris_build_metadata();
+    if (g_strcmp0(prop, "Position") == 0) {
+        pthread_mutex_lock(&g_now_mu);
+        double pos = mpris_position_locked();
+        pthread_mutex_unlock(&g_now_mu);
+        return g_variant_new_int64((gint64)(pos * 1e6));
+    }
+    if (g_strcmp0(prop, "Rate") == 0 || g_strcmp0(prop, "MinimumRate") == 0 || g_strcmp0(prop, "MaximumRate") == 0) {
+        return g_variant_new_double(1.0);
+    }
+    if (g_strcmp0(prop, "CanGoNext") == 0 || g_strcmp0(prop, "CanGoPrevious") == 0 ||
+        g_strcmp0(prop, "CanPlay") == 0 || g_strcmp0(prop, "CanPause") == 0 ||
+        g_strcmp0(prop, "CanSeek") == 0 || g_strcmp0(prop, "CanControl") == 0) {
+        return g_variant_new_boolean(TRUE);
+    }
+    return NULL;
+}
+
+static gboolean mpris_emit_changed_cb(gpointer user_data) {
+    (void)user_data;
+    atomic_store(&g_mpris_dirty, false);
+
+    pthread_mutex_lock(&g_mpris_mu);
+    GDBusConnection *conn = g_mpris_conn ? g_object_ref(g_mpris_conn) : NULL;
+    pthread_mutex_unlock(&g_mpris_mu);
+    if (!conn) return G_SOURCE_REMOVE;
+
+    pthread_mutex_lock(&g_now_mu);
+    int32_t state = g_now.state;
+    pthread_mutex_unlock(&g_now_mu);
+
+    GVariantBuilder changed;
+    g_variant_builder_init(&changed, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&changed, "{sv}", "PlaybackStatus", g_variant_new_string(mpris_status_str(state)));
+    g_variant_builder_add(&changed, "{sv}", "Metadata", mpris_build_metadata());
+    const gchar *invalidated[] = { NULL };
+
+    (void)g_dbus_connection_emit_signal(
+        conn, NULL, "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties", "PropertiesChanged",
+        g_variant_new("(sa{sv}as)", "org.mpris.MediaPlayer2.Player", &changed, invalidated),
+        NULL);
+
+    g_object_unref(conn);
+    return G_SOURCE_REMOVE;
+}
+
+static void mpris_notify_changed(void) {
+    pthread_mutex_lock(&g_mpris_mu);
+    GMainContext *ctx = g_mpris_ctx ? g_main_context_ref(g_mpris_ctx) : NULL;
+    pthread_mutex_unlock(&g_mpris_mu);
+    if (!ctx) return;
+    if (!atomic_exchange(&g_mpris_dirty, true)) {
+        g_main_context_invoke(ctx, mpris_emit_changed_cb, NULL);
+    }
+    g_main_context_unref(ctx);
+}
+
+static const GDBusInterfaceVTable g_mpris_root_vtable = { mpris_root_method, mpris_root_get_prop, NULL, { 0 } };
+static const GDBusInterfaceVTable g_mpris_player_vtable = { mpris_player_method, mpris_player_get_prop, NULL, { 0 } };
+
+static void *mpris_thread(void *arg) {
+    (void)arg;
+    GError *err = NULL;
+    GDBusConnection *conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
+    if (!conn) {
+        g_clear_error(&err);
+        return NULL;
+    }
+    g_dbus_connection_set_exit_on_close(conn, FALSE);
+
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(g_mpris_xml, &err);
+    if (!node) {
+        g_clear_error(&err);
+        g_object_unref(conn);
+        return NULL;
+    }
+
+    GMainContext *ctx = g_main_context_new();
+    g_main_context_push_thread_default(ctx);
+    GMainLoop *loop = g_main_loop_new(ctx, FALSE);
+
+    guint root_id = g_dbus_connection_register_object(
+        conn, "/org/mpris/MediaPlayer2", node->interfaces[0],
+        &g_mpris_root_vtable, NULL, NULL, &err);
+    guint player_id = 0;
+    if (root_id != 0) {
+        player_id = g_dbus_connection_register_object(
+            conn, "/org/mpris/MediaPlayer2", node->interfaces[1],
+            &g_mpris_player_vtable, NULL, NULL, &err);
+    }
+    g_clear_error(&err);
+    g_dbus_node_info_unref(node);
+
+    if (root_id == 0 || player_id == 0) {
+        if (root_id != 0) g_dbus_connection_unregister_object(conn, root_id);
+        if (player_id != 0) g_dbus_connection_unregister_object(conn, player_id);
+        g_main_loop_unref(loop);
+        g_main_context_pop_thread_default(ctx);
+        g_main_context_unref(ctx);
+        g_object_unref(conn);
+        return NULL;
+    }
+
+    guint owner_id = g_bus_own_name_on_connection(
+        conn, "org.mpris.MediaPlayer2.bloodify", G_BUS_NAME_OWNER_FLAGS_NONE,
+        NULL, NULL, NULL, NULL);
+
+    pthread_mutex_lock(&g_mpris_mu);
+    g_mpris_ctx = g_main_context_ref(ctx);
+    g_mpris_conn = g_object_ref(conn);
+    pthread_mutex_unlock(&g_mpris_mu);
+
+    g_main_loop_run(loop);
+
+    pthread_mutex_lock(&g_mpris_mu);
+    if (g_mpris_conn) { g_object_unref(g_mpris_conn); g_mpris_conn = NULL; }
+    if (g_mpris_ctx) { g_main_context_unref(g_mpris_ctx); g_mpris_ctx = NULL; }
+    pthread_mutex_unlock(&g_mpris_mu);
+
+    g_bus_unown_name(owner_id);
+    g_dbus_connection_unregister_object(conn, player_id);
+    g_dbus_connection_unregister_object(conn, root_id);
+    g_main_loop_unref(loop);
+    g_main_context_pop_thread_default(ctx);
+    g_main_context_unref(ctx);
+    g_object_unref(conn);
+    return NULL;
+}
+
+static void mpris_start(void) {
+    pthread_mutex_lock(&g_mpris_mu);
+    if (g_mpris_started) {
+        pthread_mutex_unlock(&g_mpris_mu);
+        return;
+    }
+    g_mpris_started = true;
+    pthread_mutex_unlock(&g_mpris_mu);
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, mpris_thread, NULL) == 0) {
+        pthread_detach(th);
+    }
 }
 
 // ---- textures (no Metal/IOSurface texture sharing on Linux)
