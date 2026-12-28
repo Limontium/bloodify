@@ -24,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fontconfig/fontconfig.h>
 #include <gio/gio.h>
 #include <glib.h>
 
@@ -33,6 +34,7 @@
 
 // Exported by `pkg/ui`'s `linux/shell_linux.c` (real or headless stub).
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+extern uint64_t blood_ui_toggle_fullscreen(uint64_t host);
 
 // ---- wake / host / visibility / test globals
 
@@ -395,7 +397,10 @@ int32_t bl_alone(void) {
 
 void bl_lights(int32_t on) { (void)on; }
 void bl_drag(int32_t twice) { (void)twice; }
-void bl_fullscreen(void) {}
+void bl_fullscreen(void) {
+    uint64_t h = atomic_load(&g_host);
+    if (h) (void)blood_ui_toggle_fullscreen(h);
+}
 void bl_hide_pointer(void) {}
 
 void bl_front(void) {
@@ -1222,6 +1227,35 @@ uint64_t bl_resources(uint8_t *out, uint64_t room) {
     if (len > room) return 0;
     memcpy(out, chosen, (size_t)len);
     return len;
+}
+
+// The family of the system's font for a language; 0 when none knows it.
+uint64_t bl_font_for(const uint8_t *lang, uint64_t n, uint8_t *out, uint64_t room) {
+    char name[16];
+    if (!n || n >= sizeof name || !FcInit()) return 0;
+    memcpy(name, lang, n);
+    name[n] = 0;
+    FcPattern *p = FcPatternCreate(), *m = NULL;
+    FcLangSet *want = FcLangSetCreate(), *has = NULL;
+    FcResult r;
+    uint64_t k = 0;
+    if (p && want && FcLangSetAdd(want, (const FcChar8 *)name)) {
+        FcPatternAddString(p, FC_FAMILY, (const FcChar8 *)"sans-serif");
+        FcPatternAddLangSet(p, FC_LANG, want);
+        FcConfigSubstitute(NULL, p, FcMatchPattern);
+        FcDefaultSubstitute(p);
+        m = FcFontMatch(NULL, p, &r);
+        FcChar8 *family = NULL;
+        // It always answers something: that counts only if it has the letters.
+        if (m && FcPatternGetLangSet(m, FC_LANG, 0, &has) == FcResultMatch && FcLangSetHasLang(has, (const FcChar8 *)name) != FcLangDifferentLang && FcPatternGetString(m, FC_FAMILY, 0, &family) == FcResultMatch) {
+            k = strlen((const char *)family);
+            if (k <= room) memcpy(out, family, k); else k = 0;
+        }
+    }
+    if (m) FcPatternDestroy(m);
+    if (want) FcLangSetDestroy(want);
+    if (p) FcPatternDestroy(p);
+    return k;
 }
 
 static bool read_proc_kb(const char *path, const char *key, double *out_kb) {

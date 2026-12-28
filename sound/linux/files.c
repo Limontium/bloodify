@@ -327,6 +327,7 @@ struct mp3_state {
     mp3dec_t *dec;
     uint64_t audio_offset;
     uint64_t audio_end;
+    uint64_t skip; // of these come before the song
     uint64_t total_samples;
     uint32_t sample_rate;
     uint32_t channels;
@@ -1258,6 +1259,26 @@ static bool mp3_valid_rate(int hz) {
     }
 }
 
+static int32_t mp3_seek_native(struct sm_file *f, uint64_t target);
+
+// Whether a frame holds no sound but what the encoder tells of the file ("Xing" or "Info"). `skip` and `pad` are the samples
+// of silence before and after the song, with the 529 that every decoder adds in front; 0 when it doesn't say.
+static bool mp3_info_frame(const uint8_t *h, size_t n, uint32_t *skip, uint32_t *pad) {
+    *skip = *pad = 0;
+    if (n < 6) return false;
+    bool mpeg1 = (h[1] & 0x08) != 0, mono = (h[3] & 0xC0) == 0xC0;
+    size_t at = 4 + ((h[1] & 1) ? 0 : 2) + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17));
+    if (at + 8 > n || (memcmp(h + at, "Xing", 4) != 0 && memcmp(h + at, "Info", 4) != 0)) return false;
+    uint32_t has = rd_be32(h + at + 4);
+    at += 8 + ((has & 1) ? 4 : 0) + ((has & 2) ? 4 : 0) + ((has & 4) ? 100 : 0) + ((has & 8) ? 4 : 0);
+    if (at + 24 > n || !h[at]) return true;
+    const uint8_t *d = h + at + 21;
+    uint32_t before = (uint32_t)d[0] << 4 | d[1] >> 4, after = (uint32_t)(d[1] & 15) << 8 | d[2];
+    *skip = before + 529;
+    *pad = after > 529 ? after - 529 : 0;
+    return true;
+}
+
 static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_size, struct sm_file_info *info) {
     struct mp3_state *m = &f->mp3;
     memset(m, 0, sizeof *m);
@@ -1291,7 +1312,8 @@ static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_siz
     uint64_t skipped_before_first = 0;
     uint32_t first_hz = 0;
     uint32_t first_ch = 0;
-    bool got_frame = false;
+    bool got_frame = false, told = false;
+    uint32_t skip = 0, pad = 0;
 
     for (;;) {
         if (m->in_len - m->in_pos < 16384 && !m->in_eof) {
@@ -1313,6 +1335,11 @@ static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_siz
         uint64_t abs_frame_off = m->in_file_pos + m->in_pos + (uint64_t)fi.frame_offset;
         if (samples > 0 && fi.layer == 3 && mp3_valid_rate(fi.hz) &&
             (fi.channels == 1 || fi.channels == 2)) {
+            if (!got_frame && !told && mp3_info_frame(m->in_buf + m->in_pos + fi.frame_offset, (size_t)(fi.frame_bytes - fi.frame_offset), &skip, &pad)) {
+                told = true;
+                m->in_pos += (size_t)fi.frame_bytes;
+                continue;
+            }
             if (!got_frame) {
                 if (skipped_before_first + (uint64_t)fi.frame_offset > MP3_INIT_SCAN_LIMIT) {
                     return ERR_NOT_SOUND;
@@ -1342,8 +1369,10 @@ static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_siz
 
     if (!got_frame || total_samples == 0) return ERR_NOT_SOUND;
 
+    if ((uint64_t)skip + pad >= total_samples) skip = pad = 0;
     m->audio_offset = first_frame_off;
-    m->total_samples = total_samples;
+    m->skip = skip;
+    m->total_samples = total_samples - pad;
     m->sample_rate = first_hz;
     m->channels = first_ch;
     m->native_pos = 0;
@@ -1354,8 +1383,10 @@ static int32_t open_mp3(struct sm_file *f, uint64_t start_off, uint64_t file_siz
     f->kind = KIND_MP3;
     f->rate = (double)first_hz;
     f->channels = first_ch;
-    f->native_frames = total_samples;
+    f->native_frames = m->total_samples - skip;
     plan_mix(f, 0);
+    int32_t e = mp3_seek_native(f, skip);
+    if (e != 0) return e;
 
     info->rate = f->rate;
     info->channels = f->channels;
@@ -1535,7 +1566,7 @@ static int64_t backend_read_native(struct sm_file *f, float *out, size_t want_fr
 static int32_t backend_seek_native(struct sm_file *f, uint64_t frame) {
     if (f->kind == KIND_WAV) return wav_seek_native(f, frame);
     if (f->kind == KIND_FLAC) return flac_seek_native(f, frame);
-    return mp3_seek_native(f, frame);
+    return mp3_seek_native(f, f->mp3.skip + frame);
 }
 
 // ---- Deterministic Blackman-windowed sinc resampler ----

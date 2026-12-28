@@ -122,7 +122,7 @@ fn in_field(x: f32, h: f32, size: f32) -> ui.Insets { ui.Insets.xy(x, std.f32.ro
 /// Text on one line, cut with an ellipsis where it doesn't fit.
 fn line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, st: ui.Style) {
     let h = std.f32.ceil(st.font.size_pt * 1.42)
-    v.text_box(key, text, w, px(h), v.style(st))
+    v.text_box(key, text, w, px(h), v.style(set_in(text, st)))
 }
 
 /// A short label, or the key that does the same: always one line, as wide as it is, so that both stand on one baseline when
@@ -131,7 +131,7 @@ fn word(mut v: ui.View<Msg>, key: str, text: str, st: ui.Style) {
     let w = wide(mut v, text, st)
     line(mut v, key, text, px(w), st)
 }
-fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 { std.f32.ceil(v.measure_text(text, st.font)) + 2.0 }
+fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 { std.f32.ceil(v.measure_text(text, font_of(text, st.font))) + 2.0 }
 
 /// What a sign needs to know of the window: whether the page rolls, and how many of the screen's pixels a point is.
 @derive(Copy)

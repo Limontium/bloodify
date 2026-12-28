@@ -256,7 +256,10 @@ priv fn window_loop(
         l.tell_line(s, d, look.apart, line_new, t)
         if !dressed && r.is_open(ui.app.MAIN) {
             dressed = true
-            let _ = r.with_window(ui.app.MAIN) { mut w => set_type(mut w, kind, d.fonts) }
+            let _ = r.with_window(ui.app.MAIN) { mut w =>
+                set_type(mut w, kind, d.fonts)
+                set_scripts(mut w)
+            }
             MacWindow.host(r.window_handle(ui.app.MAIN))
             if !bare {
                 if MacWindow.setup(r.window_handle(ui.app.MAIN)) == 0 { return 2 }
