@@ -86,7 +86,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Toggle => s.toggle(mut cmds)
         .Next => s.skip(true, mut cmds)
         .Previous => {
-            if s.play.at_ms > 3000 || s.queue.past.is_empty() { s.seek(0) } else if s.queue.back() is .Some(e) { s.start(e, mut cmds) }
+            if s.play.at_ms > 3000 { s.seek(0) } else { s.back(mut cmds) }
         }
         .Seek(x) => {
             s.play.held = .None
@@ -280,6 +280,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.focus(ui.key("window").child("palette").child("panel").child("in").child("ask").child("q"))
         }
         .Popular => s.popular_all = !s.popular_all
+        .CreditsRoll(dy) => s.credits.off = std.f32.clamp(s.credits.off + dy, 0.0, std.f32.max(credits_h(s.credits.lines) - s.credits_room(), 0.0))
         .AllKeys => {
             let open = s.dialog is .Some(.Keys)
             s.close_all()
@@ -316,7 +317,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.filtering = true
             // Its field stands above the list: it comes into view, with as many rows as possible.
             s.scroll_to(std.f32.min(s.off(), s.hero_h() - TOP_H - 104.0))
-            cmds.focus(ui.key("window").child("all").child("up").child("main").child("page").child("head").child("hero").child("deeds").child("filter").child("f"))
+            cmds.focus(ui.key("window").child("all").child("up").child("main").child("page").child("head").child("on").child("hero").child("deeds").child("filter").child("f"))
         } else { s.happen(.Go(.Search), mut cmds) }
         .SortBy(col) => if s.place is .List(u) {
             let uri = u.clone()
@@ -455,6 +456,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
 pub fn State.go(mut s: State, move p: Place) {
     // In a narrow window they stand where the page is wanted.
     if s.right_alone() { s.right = .None }
+    s.dialog = .None
     if p == s.place && !s.stage { return }
     s.stage = false
     if p != s.place {
@@ -643,6 +645,20 @@ fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
             return
         }
     }
+}
+
+/// Goes back to the last song that can be played; where there is none, this one begins anew.
+priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let was = s.queue.clone()
+    for _ in 0..s.queue.past.len() + s.queue.context.len() + 1 {
+        let .Some(e) = s.queue.back() else { break }
+        if s.lib.songs.get(e.song).blocked.is_empty() {
+            s.start(e, mut cmds)
+            return
+        }
+    }
+    s.queue = was
+    s.seek(0)
 }
 
 /// Loads what comes next, so that it can follow at once and without a gap.
@@ -1020,7 +1036,7 @@ priv fn State.right_click(mut s: State, move on: Spot, x: f32, y: f32) {
         let local = one.is_local()
         let liked = s.lib.liked.contains(d.songs[0])
         if !local { items.push(Choice { label: "Add to playlist", symbol: "plus", act: .AddTo, more: true }) }
-        if on is .Row(_) && s.open_list() is .Some(l) && l.can_edit && l.uri != LIKED { items.push(Choice { label: "Remove from this playlist", symbol: "minus.circle", act: .Remove, keys: if std.os.target() is .Linux { "Del" } else { "⌫" } }) }
+        if on is .Row(_) && s.open_list() is .Some(l) && l.can_edit && l.uri != LIKED { items.push(Choice { label: "Remove from this playlist", symbol: "minus.circle", act: .Remove, keys: key_on("⌫") }) }
         if !local { items.push(Choice { label: if liked { "Remove from Liked Songs" } else { "Save to Liked Songs" }, symbol: if liked { "heart.slash" } else { "heart" }, act: .Like }) }
         if !(on is .Now) {
             items.push(Choice { label: "Play next", symbol: "text.line.first.and.arrowtriangle.forward", act: .PlayNext })
@@ -1034,9 +1050,10 @@ priv fn State.right_click(mut s: State, move on: Spot, x: f32, y: f32) {
             items.push(Choice { label: "Go to artist", symbol: "person", act: .Artist, more: several })
             if several { for i in 0..names.len() { subs.push(Choice { label: names[i].clone(), symbol: "person", act: .ArtistNo(i) }) } }
             items.push(Choice { label: "Go to album", symbol: "square.stack", act: .Album })
+            items.push(Choice { label: "View credits", symbol: "info.circle", act: .Credits })
             items.push(Choice { label: "Copy link", symbol: "link", act: .CopyLink, line: true })
         }
-        if d.songs.len() == 1 && local { items.push(Choice { label: if std.os.target() is .Linux { "Show in folder" } else { "Show in the Finder" }, symbol: "folder", act: .Reveal, line: true }) }
+        if d.songs.len() == 1 && local { items.push(Choice { label: on_pc("Show in the Finder"), symbol: "folder", act: .Reveal, line: true }) }
     }
     if items.is_empty() { return }
     s.drag = .None
@@ -1090,6 +1107,17 @@ priv fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) {
         .Radio => {
             let seed = if m.uri.is_empty() { if m.songs.is_empty() { return } else { s.lib.songs.get(m.songs[0]).uri.clone() } } else { m.uri.clone() }
             s.go(.List("bloodify:radio:$seed"))
+        }
+        .Credits => if m.songs.len() > 0 {
+            let song = s.lib.songs.get(m.songs[0]).to_owned()
+            if song.is_local() { return }
+            s.close_all()
+            if s.credits.uri != song.uri || !s.credits.trouble.is_empty() {
+                s.credits = CreditsView { uri: song.uri.clone(), song: song.name.clone() }
+                s.asks.push(.Credits(song.uri.clone()))
+            }
+            s.credits.off = 0.0
+            s.dialog = .Some(.Credits)
         }
         .CopyLink => {
             let uri = if m.uri.is_empty() { if m.songs.is_empty() { return } else { s.lib.songs.get(m.songs[0]).uri.clone() } } else { m.uri.clone() }
@@ -1330,7 +1358,7 @@ priv fn State.dialog_ok(mut s: State, mut cmds: ui.Cmds<Msg>) {
             if s.place.key() == list { s.go(.Home) }
             s.change(.Leave { list }, "Deleted $name", mut cmds)
         }
-        .Keys => {}
+        .Keys | .Credits => {}
     }
 }
 

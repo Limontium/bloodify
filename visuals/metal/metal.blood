@@ -101,7 +101,11 @@ pub struct Stage {
     priv queue: Thing
     priv draws: Thing
     priv shows: Thing
+    /// The picture that is drawn and the one before it, in turns. A visual that never looks back has only the first, and a
+    /// speck in place of the other: that is up to 30 MB less.
     priv pictures: [Thing; 2]
+    priv keeps: bool
+    priv turn: u64
     priv out: Thing
     priv count: u64
     priv heard: Vec<f32>
@@ -166,6 +170,11 @@ priv fn texture(device: Thing, format: u64, w: u64, h: u64, mips: bool, usage: u
     made
 }
 
+/// Room for the picture before, for one that looks at it.
+priv fn behind(device: Thing, v: visuals.Visual, width: u64, height: u64) -> Thing needs { Mtl } fails { NoStage } {
+    if v.keeps() { texture(device, HALF_FLOATS, width, height, v.blurs(), 5, 2)? } else { texture(device, HALF_FLOATS, 1, 1, false, 5, 2)? }
+}
+
 /// A place to draw `v` at `width` x `height`, with a black picture behind it.
 pub fn Stage.open(v: visuals.Visual, width: u64, height: u64) -> Stage needs { Mtl } fails { NoStage } {
     if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
@@ -174,13 +183,63 @@ pub fn Stage.open(v: visuals.Visual, width: u64, height: u64) -> Stage needs { M
     let .Some(device) = Mtl.device() else { fail NoStage { why: "this Mac has no GPU for Metal" } }
     let draws = pipeline(device, v.msl(), "shader_vs", "vis_fs", HALF_FLOATS)?
     let shows = pipeline(device, visuals.SHOW_MSL, "show_vs", "show_fs", BGRA)?
-    let a = texture(device, HALF_FLOATS, width, height, true, 5, 2)?
-    let b = texture(device, HALF_FLOATS, width, height, true, 5, 2)?
+    let a = texture(device, HALF_FLOATS, width, height, v.blurs(), 5, 2)?
+    let b = behind(device, v, width, height)?
     let out = texture(device, BGRA, width, height, false, 5, 0)?
     let .Some(sound) = Mtl.buffer(device, visuals.PACKED * 4, 0) else { fail NoStage { why: "no room for the sound" } }
-    let s = Stage { width, height, device, queue: Mtl.queue(device), draws, shows, pictures: [a, b], out, count: 0, heard: [], sound, blurs: v.blurs(), each: 0.0, limit: 0.25, gentle: false }
+    let s = Stage { width, height, device, queue: Mtl.queue(device), draws, shows, pictures: [a, b], keeps: v.keeps(), turn: 0, out, count: 0, heard: [], sound, blurs: v.blurs(), each: 0.0, limit: 0.25, gentle: false }
     s.blacken()
     s
+}
+
+priv const COPY_MSL: str = "#include <metal_stdlib>
+using namespace metal;
+vertex float4 copy_vs(uint i [[vertex_id]]) {
+  float2 p = float2(float((i << 1u) & 2u), float(i & 2u));
+  return float4(p * 2.0f - 1.0f, 0.0f, 1.0f);
+}
+fragment float4 copy_fs(float4 pos [[position]], texture2d<float> from [[texture(0)]], constant float2 &size [[buffer(0)]]) {
+  constexpr sampler s(filter::linear, address::clamp_to_edge);
+  return from.sample(s, pos.xy / size);
+}
+"
+
+/// The same stage with more pixels or fewer. The last picture comes along: a visual that paints on it goes on as if nothing was.
+pub fn Stage.resize(mut s: Stage, width: u64, height: u64) needs { Mtl } fails { NoStage } {
+    if width == s.width && height == s.height { return }
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
+    let pool = Mtl.pool_push()
+    defer Mtl.pool_pop(pool)
+    let a = texture(s.device, HALF_FLOATS, width, height, s.blurs, 5, 2)?
+    let b = if s.keeps { texture(s.device, HALF_FLOATS, width, height, s.blurs, 5, 2)? } else { texture(s.device, HALF_FLOATS, 1, 1, false, 5, 2)? }
+    let out = texture(s.device, BGRA, width, height, false, 5, 0)?
+    if s.keeps {
+        let copies = pipeline(s.device, COPY_MSL, "copy_vs", "copy_fs", HALF_FLOATS)?
+        defer Mtl.release(copies)
+        let commands = Mtl.commands(s.queue)
+        let e = Mtl.encoder(commands, onto(b, 0))
+        Mtl.set_pipeline(e, copies)
+        Mtl.set_texture(e, s.pictures[(s.turn + 1) % 2], 0)
+        let size = std.bytes.Bytes.new()
+        size.push_u32_le(std.f32.to_bits(width.to_f32()))
+        size.push_u32_le(std.f32.to_bits(height.to_f32()))
+        Mtl.bytes(e, size, 8, 0)
+        Mtl.draw(e, 3, 0, 3)
+        Mtl.end(e)
+        if s.blurs {
+            let blit = Mtl.blit(commands)
+            Mtl.mips(blit, b)
+            Mtl.end(blit)
+        }
+        Mtl.commit(commands)
+        Mtl.wait(commands)
+    }
+    for t in [s.pictures[0], s.pictures[1], s.out] { Mtl.release(t) }
+    s.pictures = [a, b]
+    s.out = out
+    s.turn = 0
+    s.width = width
+    s.height = height
 }
 
 /// Another visual on the same stage; the last picture stays, so one melts into the other.
@@ -190,6 +249,23 @@ pub fn Stage.change(mut s: Stage, v: visuals.Visual) needs { Mtl } fails { NoSta
     let next = pipeline(s.device, v.msl(), "shader_vs", "vis_fs", HALF_FLOATS)?
     Mtl.release(s.draws)
     s.draws = next
+    if v.blurs() && !s.blurs {
+        // The smaller copies have no room in the pictures there are.
+        let a = texture(s.device, HALF_FLOATS, s.width, s.height, true, 5, 2)?
+        let b = behind(s.device, v, s.width, s.height)?
+        for t in s.pictures { Mtl.release(t) }
+        s.pictures = [a, b]
+        s.blurs = true
+        s.keeps = true
+        s.blacken()
+    } else if v.keeps() != s.keeps {
+        let b = behind(s.device, v, s.width, s.height)?
+        Mtl.release(s.pictures[1])
+        s.pictures[1] = b
+        s.keeps = v.keeps()
+        // The first is the last one drawn when it had no other.
+        s.turn = 1
+    }
     s.blurs = v.blurs()
     s.each = 0.0
 }
@@ -208,9 +284,11 @@ priv fn onto(t: Thing, load: u64) -> Thing needs { Mtl } {
 priv fn Stage.blacken(mut s: Stage) needs { Mtl } {
     let commands = Mtl.commands(s.queue)
     for t in s.pictures { Mtl.end(Mtl.encoder(commands, onto(t, 2))) }
-    let blit = Mtl.blit(commands)
-    for t in s.pictures { Mtl.mips(blit, t) }
-    Mtl.end(blit)
+    if s.blurs {
+        let blit = Mtl.blit(commands)
+        for t in s.pictures { Mtl.mips(blit, t) }
+        Mtl.end(blit)
+    }
     Mtl.commit(commands)
     Mtl.wait(commands)
 }
@@ -275,7 +353,8 @@ pub fn Stage.draw(mut s: Stage, ear: visuals.Ear, params: [u8], time: f32, targe
     ear.pack(mut s.heard)
     let heard = s.sound
     let _ = Mtl.copy(Mtl.inside(heard), s.heard, s.heard.len() * 4)
-    let l = Load { next: s.pictures[s.count % 2], last: s.pictures[(s.count + 1) % 2], heard }
+    let i = if s.keeps { s.turn % 2 } else { 0 }
+    let l = Load { next: s.pictures[i], last: s.pictures[1 - i], heard }
     let frame = std.bytes.Bytes.from_vec(visuals.pack_frame(s.width, s.height, time, s.count, ear.past_part()))
     frame.push_u64_le(Mtl.texture_id(l.last))
     frame.push_u64_le(Mtl.address(heard))
@@ -326,6 +405,7 @@ pub fn Stage.draw(mut s: Stage, ear: visuals.Ear, params: [u8], time: f32, targe
     Mtl.commit(commands)
     Mtl.wait(commands)
     s.count += 1
+    s.turn += 1
     took += Mtl.ended(commands) - Mtl.started(commands)
     if s.gentle { let _ = Mtl.nap(std.num.clamp((took * 500000.0).to_u32(), 100, 50000)) }
     took

@@ -157,6 +157,15 @@ pub fn State.hero_h(s: State) -> f32 { if s.on_artist() { ARTIST_HERO } else { H
 pub fn State.sees_more(s: State) -> bool { s.on_artist() && s.filter.is_empty() && (if s.open_list() is .Some(l) { l.rows.len() > 5 } else { false }) }
 pub fn State.sees_liked(s: State) -> bool { s.on_artist() && s.liked_here > 0 }
 
+/// The credits' lines, one under the other, and the room they have.
+pub fn credit_h(l: CreditLine) -> f32 { if l.head { 52.0 } else if l.roles.is_empty() { 32.0 } else { 50.0 } }
+pub fn credits_h(ls: Vec<CreditLine>) -> f32 {
+    let h: f32 = 0.0
+    for l in ls { h += credit_h(l) }
+    h
+}
+pub fn State.credits_room(s: State) -> f32 { std.f32.min(std.f32.max(credits_h(s.credits.lines), 120.0), std.f32.max(s.h - 210.0, 160.0)) }
+
 /// The shelf the page shows all of.
 pub fn State.open_shelf(s: State) -> Option<view Shelf> from { s } {
     if s.place is .Shelf { of, name } && s.lib.list(of) is .Some(l) { for i in 0..l.shelves.len() { if l.shelves[i].name == name { return l.shelves.get_view(i) } } }

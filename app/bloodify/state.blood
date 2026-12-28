@@ -129,6 +129,7 @@ pub enum Msg {
     Popular
     /// Every key, or away with them.
     AllKeys
+    CreditsRoll(f32)
     PaletteText(str)
     PaletteMove(bool)
     PalettePick(u64)
@@ -185,7 +186,7 @@ pub enum Msg {
 
 /// What a menu does with the things it was opened on.
 @derive(Copy, Eq)
-pub enum Act { Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal }
+pub enum Act { Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal, Credits }
 
 pub struct Choice { pub label: str, pub symbol: str = "", pub act: Act, pub keys: str = "", pub line: bool = false, pub grave: bool = false, pub more: bool = false }
 
@@ -227,7 +228,12 @@ pub enum Dialog {
     Delete { list: str, name: str }
     /// Every key.
     Keys
+    /// Who made a song; what is known of it is in `credits`.
+    Credits
 }
+
+/// The credits of the song `uri`; no lines and no `trouble` while they are on their way.
+pub struct CreditsView { pub uri: str = "", pub song: str = "", pub lines: Vec<CreditLine> = [], pub trouble: str = "", pub off: f32 = 0.0 }
 
 pub struct Palette {
     pub text: str = ""
@@ -389,6 +395,7 @@ pub struct State {
     pub place: Place = .Home
     /// How many songs of the artist whose page is open are liked.
     pub liked_here: u64 = 0
+    pub credits: CreditsView = CreditsView {}
     /// Whether all of an artist's popular songs show, or the first five.
     pub popular_all: bool = false
     pub back: Vec<Place> = []
@@ -542,6 +549,7 @@ pub enum Ask {
     Shelf { of: str, name: str }
     Find { text: str }
     Words(str)
+    Credits(str)
     Change { ticket: u64, edit: Edit, songs: Vec<str> }
     TakeBack { ticket: u64, of: u64 }
     Folders(Vec<str>)
@@ -572,6 +580,7 @@ pub enum News {
     Home { recent: Vec<Card>, shelves: Vec<Shelf> }
     Found { text: str, songs: Vec<Song>, shelves: Vec<Shelf>, trouble: str }
     Words { uri: str, words: Words }
+    Credits { uri: str, lines: Vec<CreditLine>, trouble: str }
     /// The change is made. `marks` are ours and Spotify's for each new row; `made` is ours and Spotify's address of a new list.
     Made { ticket: u64, marks: Vec<(str, str)>, made: Option<(str, str)> }
     Failed { ticket: u64, why: str }

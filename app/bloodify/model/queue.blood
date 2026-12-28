@@ -151,9 +151,34 @@ pub fn Queue.look_ahead(mut q: Queue) {
     if q.repeat is .All && q.mine.is_empty() && q.rest.is_empty() { q.again() }
 }
 
-/// Goes back to the song before; `.None` when there is none.
+/// Goes back to the song before; `.None` when there is none. In a list that is the row above. With shuffle, and from a song
+/// the person put in line, it is the song of this list that was heard before; songs of other lists are none of it.
 pub fn Queue.back(mut q: Queue) -> Option<Entry> {
-    let e = (try q.past.pop()).ok() ?? return .None
+    // Songs started by themselves have no list to go back in: only what was heard.
+    if !q.from.contains(":") { return q.back_to((try q.past.pop()).ok() ?? return .None) }
+    let row: Option<u64> = if q.now is .Some(n) && !n.mine { q.row_of(n) } else { .None }
+    if q.shuffle || row is .None {
+        while (try q.past.pop()).ok() is .Some(e) {
+            if !e.mine && q.row_of(e) is .Some(_) { return q.back_to(e) }
+        }
+    }
+    let at = row ?? return .None
+    let to = if at > 0 { at - 1 } else if (q.repeat is .All) && !q.shuffle { q.context.len() - 1 } else { return .None }
+    // With shuffle it may stand in line still.
+    if q.shuffle { q.rest.retain { e => e.place != to } }
+    if q.past.len() > 0 && !q.past[q.past.len() - 1].mine && q.past[q.past.len() - 1].place == to { let _ = try q.past.pop() }
+    let e = q.entry(q.context[to], to, false)
+    if to > at {
+        // Round from the first row to the last: nothing follows but the list once more.
+        q.rest = []
+        q.now = .Some(e)
+        return .Some(e)
+    }
+    q.back_to(e)
+}
+
+/// The song that plays now comes next again.
+priv fn Queue.back_to(mut q: Queue, e: Entry) -> Option<Entry> {
     if q.now is .Some(n) { if n.mine { q.mine.insert(0, n) ?? {} } else { q.rest.insert(0, n) ?? {} } }
     q.now = .Some(e)
     .Some(e)

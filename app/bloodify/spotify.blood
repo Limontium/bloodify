@@ -545,6 +545,26 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
             } }
             let _ = news.try_send(.Words { uri: uri.clone(), words })
         }
+        .Credits(uri) => {
+            let lines: Vec<CreditLine> = []
+            let trouble = ""
+            try {
+                let c = s.credits(librespot.Uri.parse(uri)?)?
+                let group = ""
+                for x in c.people {
+                    if x.group != group {
+                        group = x.group.clone()
+                        lines.push(CreditLine { head: true, name: group.clone() })
+                    }
+                    lines.push(CreditLine { name: x.name.clone(), roles: std.text.join(x.roles, ", "), uri: x.uri.clone() })
+                }
+                if lines.is_empty() { trouble = "Spotify has no credits for this song" } else if !c.sources.is_empty() {
+                    lines.push(CreditLine { head: true, name: "Source" })
+                    lines.push(CreditLine { name: std.text.join(c.sources, ", ") })
+                }
+            } catch { e => trouble = say_error(e) }
+            let _ = news.try_send(.Credits { uri: uri.clone(), lines, trouble })
+        }
         .Change { ticket, edit, songs } => d.change(mut s, ticket, edit, songs, news)
         .TakeBack { ticket, of } => d.take_back(mut s, ticket, of, news)
         .Kept { clear } => tell_kept(clear, news)

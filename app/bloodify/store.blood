@@ -126,7 +126,7 @@ pub fn State.restore(mut s: State, x: Saved) {
     s.queue.shuffle = x.shuffle
     s.queue.repeat = match x.repeat { 1 => .All, 2 => .One, _ => .Off }
     if context.len() == x.context.len() && !x.now.is_empty() && s.lib.songs.find(x.now) is .Some(n) {
-        s.queue.start(x.from, migrate_local_name(x.from, x.from_name), if context.is_empty() { [n] } else { context }, .Some(x.place_in))
+        s.queue.start(x.from, x.from_name, if context.is_empty() { [n] } else { context }, .Some(x.place_in))
         if s.queue.now is .Some(e) { if e.song != n { s.queue.now = .Some(Entry { song: n, mine: true, ..e }) } }
         s.queue.past = []
         for u in x.mine { if s.lib.songs.find(u) is .Some(k) { s.queue.add([k]) } }
@@ -165,11 +165,11 @@ pub fn State.kept(s: State) -> Kept {
 pub fn State.recall(mut s: State, k: Kept) {
     let at = [s.lib.songs.put(x.clone()) for x in k.songs]
     s.seen = [l.uri.clone() for l in k.lists]
-    for l in k.lists { s.lib.fresh(List { name: migrate_local_name(l.uri, l.name), rows: [Row { song: at[r.song.to_u64()], mark: r.mark.clone(), added_ms: r.added_ms } for r in l.rows if r.song.to_u64() < at.len()], ..l.clone() }) }
+    for l in k.lists { s.lib.fresh(List { rows: [Row { song: at[r.song.to_u64()], mark: r.mark.clone(), added_ms: r.added_ms } for r in l.rows if r.song.to_u64() < at.len()], ..l.clone() }) }
     s.side_here(k.side.clone())
     s.asks = []
-    s.home = [Shelf { name: sh.name.clone(), cards: [Card { name: migrate_local_name(c.uri, c.name), ..c.clone() } for c in sh.cards] } for sh in k.home]
-    s.recent = [Card { name: migrate_local_name(c.uri, c.name), ..c.clone() } for c in without_liked(k.recent)]
+    s.home = k.home.clone()
+    s.recent = without_liked(k.recent)
 }
 
 /// After a crash: goes on from the last place that was written down, as far as the queue from before knows the song.

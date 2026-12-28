@@ -799,16 +799,21 @@ double bl_pointer_up(void) {
 
 // ---- textures the visuals are drawn on; the window shows them
 
+// The window reads a picture as sRGB, and brightens it once more when it is not marked so. The visuals write finished sRGB
+// values, so each of the n / 2 textures is made as sRGB for the window, and has a plain view to be drawn through: out holds
+// the textures, then their views.
 int32_t bl_textures(uint64_t w, uint64_t h, uint64_t *out, uint64_t n) {
     @autoreleasepool {
         id<MTLDevice> d = MTLCreateSystemDefaultDevice();
-        MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:NO];
-        t.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+        t.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
         t.storageMode = MTLStorageModePrivate;
-        for (uint64_t i = 0; i < n; i++) {
+        for (uint64_t i = 0; i < n / 2; i++) {
             id<MTLTexture> x = [d newTextureWithDescriptor:t];
-            if (!x) return 0;
+            id<MTLTexture> plain = [x newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm];
+            if (!x || !plain) return 0;
             out[i] = (uint64_t)(uintptr_t)(__bridge_retained void *)x;
+            out[i + n / 2] = (uint64_t)(uintptr_t)(__bridge_retained void *)plain;
         }
         return 1;
     }
