@@ -8,4 +8,3 @@ Icon=bloodify
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 StartupWMClass=bloodify
-MimeType=x-scheme-handler/spotify;
