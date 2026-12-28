@@ -2,6 +2,52 @@
 
 This document records the verified Blood 0.0.23 platform-conditional rules, Linux dependencies, build/check steps, and known limits from the Linux port spike.
 
+## Arch Linux Quickstart
+
+Verified package names (official repos unless noted); run top to bottom on a fresh Arch install:
+
+```bash
+# 1. System dependencies (headers included: Arch does not split -dev packages)
+sudo pacman -S --needed git unzip clang pkgconf curl pipewire libsecret glib2 \
+  wayland libxkbcommon libxcb freetype2 harfbuzz fontconfig dbus \
+  vulkan-icd-loader vulkan-headers mesa ffmpeg xdg-utils zenity wl-clipboard xclip
+
+# 2. wgpu-native v29 (not in the official repos; AUR has wgpu-native 29.0.1.1,
+#    or install the upstream release where pkg/ui looks for it):
+curl -L -o /tmp/wgpu-native.zip \
+  https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+sudo unzip -o /tmp/wgpu-native.zip -d /usr/local
+sudo ldconfig
+ls /usr/local/include/webgpu/webgpu.h /usr/local/lib/libwgpu_native.so
+
+# 3. Blood, pinned to the version this workspace requires (0.0.23; newer
+#    releases rename APIs this code still uses):
+curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+sh /tmp/blood-install.sh --version 0.0.23
+export PATH="$HOME/.blood/bin:$PATH"
+blood --version
+
+# 4. Clone, fetch locked packages, test, build, run:
+git clone -b linux-port-spike https://github.com/Artyomza312/Linux-bloodify.git
+cd Linux-bloodify
+blood load .
+blood pkg fetch
+scripts/check-linux.sh
+./out/bloodify-linux/bloodify
+```
+
+Notes:
+
+- `mesa` provides the Vulkan ICD for Intel/AMD; NVIDIA users should install
+  their vendor driver instead. Without a working Vulkan driver the window
+  will not open and the app now exits with an error after 15 seconds instead
+  of spinning.
+- Header search paths in `package.blood` files cover both Debian multiarch
+  (`/usr/lib/x86_64-linux-gnu/...`) and Arch/Fedora (`/usr/lib/...`) layouts;
+  clang silently ignores `-I` directories that do not exist.
+- Behind a proxy, export `HTTPS_PROXY` (http or socks5) before `blood pkg
+  fetch` and before running the app; libcurl honors it.
+
 ## Blood 0.0.23 Platform Conditionals
 
 Verified against `blood 0.0.23 (#304e45c1)`, `blood guide ffi`, `~/.blood/toolchains/v0.0.23/share/skill/references/language.md`, and local build probes on Ubuntu 24.04 x86-64:

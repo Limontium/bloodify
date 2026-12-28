@@ -313,6 +313,11 @@ priv fn window_loop(
         )
         if !on_ { break }
         turns += 1
+        // On Linux a window that never opens (no Wayland/X11, Vulkan or wgpu-native) would spin this loop; fail loudly instead.
+        if !bare && !dressed && std.os.target() is .Linux && t - began > 15_000_000_000 {
+            std.sys.Stdio.eprintln("bloodify: window did not open within 15s; check Wayland/X11, a Vulkan driver and wgpu-native v29 (see docs/linux.md)")
+            return 2
+        }
         // The window has drawn what the layers leave, or no longer show.
         l.tell_line(s, d, look.apart, line_new, t)
         if !dressed && r.is_open(ui.app.MAIN) {
