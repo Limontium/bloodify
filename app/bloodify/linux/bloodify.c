@@ -69,6 +69,11 @@ typedef struct {
     double value;
 } Said;
 
+// Beside the numbers in `mac.blood`: these three are for the window itself.
+#define TRAY_TOGGLE 44
+#define TRAY_SHOW 45
+#define TRAY_QUIT 46
+
 #define SAID_CAP 64
 #define PATH_CAP 64
 
@@ -358,6 +363,15 @@ static int g_lock_fd = -1;
 static pid_t g_lock_pid = -1;
 static pthread_mutex_t g_lock_mu = PTHREAD_MUTEX_INITIALIZER;
 
+// Another Bloodify runs already, perhaps with its window put away: that one comes to the front.
+static void raise_other(void) {
+    GDBusConnection *conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (!conn) return;
+    GVariant *v = g_dbus_connection_call_sync(conn, "org.mpris.MediaPlayer2.bloodify", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise", NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
+    if (v) g_variant_unref(v);
+    g_object_unref(conn);
+}
+
 int32_t bl_alone(void) {
     pid_t self = getpid();
     pthread_mutex_lock(&g_lock_mu);
@@ -386,7 +400,10 @@ int32_t bl_alone(void) {
         int err = errno;
         close(fd);
         pthread_mutex_unlock(&g_lock_mu);
-        if (err == EWOULDBLOCK || err == EAGAIN) return 0;
+        if (err == EWOULDBLOCK || err == EAGAIN) {
+            raise_other();
+            return 0;
+        }
         return 1;
     }
     g_lock_fd = fd;
@@ -404,9 +421,8 @@ void bl_fullscreen(void) {
 void bl_hide_pointer(void) {}
 
 void bl_front(void) {
-    atomic_store(&g_visible, true);
     if (bl_testing) bl_testing = 1;
-    bl_wake();
+    say(TRAY_SHOW, 0.0);
 }
 
 int32_t bl_still(void) { return 0; }
@@ -846,6 +862,7 @@ static void mpris_root_method(GDBusConnection *conn, const gchar *sender, const 
         bl_front();
         g_dbus_method_invocation_return_value(inv, NULL);
     } else if (g_strcmp0(method, "Quit") == 0) {
+        say(TRAY_QUIT, 0.0);
         g_dbus_method_invocation_return_value(inv, NULL);
     } else {
         g_dbus_method_invocation_return_dbus_error(inv, "org.freedesktop.DBus.Error.UnknownMethod", "Unknown method");
@@ -856,7 +873,7 @@ static GVariant *mpris_root_get_prop(GDBusConnection *conn, const gchar *sender,
                                      const gchar *iface, const gchar *prop, GError **error,
                                      gpointer user_data) {
     (void)conn; (void)sender; (void)path; (void)iface; (void)error; (void)user_data;
-    if (g_strcmp0(prop, "CanQuit") == 0) return g_variant_new_boolean(FALSE);
+    if (g_strcmp0(prop, "CanQuit") == 0) return g_variant_new_boolean(TRUE);
     if (g_strcmp0(prop, "CanRaise") == 0) return g_variant_new_boolean(TRUE);
     if (g_strcmp0(prop, "HasTrackList") == 0) return g_variant_new_boolean(FALSE);
     if (g_strcmp0(prop, "Identity") == 0) return g_variant_new_string("Bloodify");
@@ -948,6 +965,7 @@ static GVariant *mpris_player_get_prop(GDBusConnection *conn, const gchar *sende
     return NULL;
 }
 
+static void tray_changed(GDBusConnection *conn);
 static gboolean mpris_emit_changed_cb(gpointer user_data) {
     (void)user_data;
     atomic_store(&g_mpris_dirty, false);
@@ -972,6 +990,7 @@ static gboolean mpris_emit_changed_cb(gpointer user_data) {
         "org.freedesktop.DBus.Properties", "PropertiesChanged",
         g_variant_new("(sa{sv}^as)", "org.mpris.MediaPlayer2.Player", &changed, invalidated),
         NULL);
+    tray_changed(conn);
 
     g_object_unref(conn);
     return G_SOURCE_REMOVE;
@@ -990,6 +1009,219 @@ static void mpris_notify_changed(void) {
 
 static const GDBusInterfaceVTable g_mpris_root_vtable = { mpris_root_method, mpris_root_get_prop, NULL, { 0 } };
 static const GDBusInterfaceVTable g_mpris_player_vtable = { mpris_player_method, mpris_player_get_prop, NULL, { 0 } };
+
+// ---- the tray: an icon (StatusNotifierItem) and its menu (dbusmenu), on the thread and the bus of the media keys
+
+static const gchar g_tray_xml[] =
+    "<node><interface name='org.kde.StatusNotifierItem'>"
+    "<method name='Activate'><arg direction='in' type='i'/><arg direction='in' type='i'/></method>"
+    "<method name='SecondaryActivate'><arg direction='in' type='i'/><arg direction='in' type='i'/></method>"
+    "<method name='ContextMenu'><arg direction='in' type='i'/><arg direction='in' type='i'/></method>"
+    "<method name='Scroll'><arg direction='in' type='i'/><arg direction='in' type='s'/></method>"
+    "<property name='Category' type='s' access='read'/><property name='Id' type='s' access='read'/>"
+    "<property name='Title' type='s' access='read'/><property name='Status' type='s' access='read'/>"
+    "<property name='WindowId' type='i' access='read'/><property name='IconName' type='s' access='read'/>"
+    "<property name='IconPixmap' type='a(iiay)' access='read'/><property name='ToolTip' type='(sa(iiay)ss)' access='read'/>"
+    "<property name='ItemIsMenu' type='b' access='read'/><property name='Menu' type='o' access='read'/>"
+    "<signal name='NewToolTip'/>"
+    "</interface><interface name='com.canonical.dbusmenu'>"
+    "<method name='GetLayout'><arg direction='in' type='i'/><arg direction='in' type='i'/><arg direction='in' type='as'/><arg direction='out' type='u'/><arg direction='out' type='(ia{sv}av)'/></method>"
+    "<method name='GetGroupProperties'><arg direction='in' type='ai'/><arg direction='in' type='as'/><arg direction='out' type='a(ia{sv})'/></method>"
+    "<method name='GetProperty'><arg direction='in' type='i'/><arg direction='in' type='s'/><arg direction='out' type='v'/></method>"
+    "<method name='Event'><arg direction='in' type='i'/><arg direction='in' type='s'/><arg direction='in' type='v'/><arg direction='in' type='u'/></method>"
+    "<method name='EventGroup'><arg direction='in' type='a(isvu)'/><arg direction='out' type='ai'/></method>"
+    "<method name='AboutToShow'><arg direction='in' type='i'/><arg direction='out' type='b'/></method>"
+    "<method name='AboutToShowGroup'><arg direction='in' type='ai'/><arg direction='out' type='ai'/><arg direction='out' type='ai'/></method>"
+    "<property name='Version' type='u' access='read'/><property name='TextDirection' type='s' access='read'/>"
+    "<property name='Status' type='s' access='read'/><property name='IconThemePath' type='as' access='read'/>"
+    "<signal name='LayoutUpdated'><arg type='u'/><arg type='i'/></signal>"
+    "</interface></node>";
+
+// What `bl_next` answers for each line of the menu; see `main.blood`. 0 is a line between them.
+static const int32_t g_tray_says[] = {1, 2, 3, 0, TRAY_TOGGLE, TRAY_QUIT};
+#define TRAY_LINES ((int32_t)(sizeof g_tray_says / sizeof *g_tray_says))
+static _Atomic bool g_tray = false;
+static _Atomic uint32_t g_tray_turn = 1;
+
+// The drop with the sign to play in it: a circle and the two lines that touch it from the point above.
+static GVariant *tray_picture(void) {
+    static uint8_t dots[32 * 32 * 4];
+    static bool made = false;
+    for (int y = 0; !made && y < 32; y++) for (int x = 0; x < 32; x++) {
+        int in = 0, white = 0;
+        for (int k = 0; k < 16; k++) {
+            double px = x + (k % 4 + 0.5) / 4 - 16, py = y + (k / 4 + 0.5) / 4;
+            double dx = px < 0 ? -px : px, dy = py - 21;
+            // From the point at 0.5 to the middle at 21 are 20.5; the circle is 10 wide: sine and cosine of the edge's angle.
+            bool drop = dx * dx + dy * dy <= 100 || (py >= 0.5 && py <= 16.1 && dx * 0.8729 <= (py - 0.5) * 0.4878);
+            bool sign = px >= -3.4 && px <= 5.6 && (dy < 0 ? -dy : dy) <= (5.6 - px) * 0.58;
+            in += drop;
+            white += drop && sign;
+        }
+        uint8_t *d = dots + (y * 32 + x) * 4;
+        double w = in ? (double)white / in : 0, down = y / 31.0;
+        d[0] = (uint8_t)(in * 255 / 16);
+        d[1] = (uint8_t)(255 * w + (1 - w) * (255 - 85 * down));
+        d[2] = (uint8_t)(255 * w + (1 - w) * (52 - 32 * down));
+        d[3] = (uint8_t)(255 * w + (1 - w) * (80 - 40 * down));
+    }
+    made = true;
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a(iiay)"));
+    g_variant_builder_add(&b, "(ii@ay)", 32, 32, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, dots, sizeof dots, 1));
+    return g_variant_builder_end(&b);
+}
+
+static GVariant *tray_line(int32_t id) {
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+    if (id == 0) g_variant_builder_add(&b, "{sv}", "children-display", g_variant_new_string("submenu"));
+    if (id < 1 || id > TRAY_LINES) return g_variant_builder_end(&b);
+    int32_t what = g_tray_says[id - 1];
+    if (!what) {
+        g_variant_builder_add(&b, "{sv}", "type", g_variant_new_string("separator"));
+        return g_variant_builder_end(&b);
+    }
+    pthread_mutex_lock(&g_now_mu);
+    int32_t state = g_now.state;
+    pthread_mutex_unlock(&g_now_mu);
+    const char *label = what == 1 ? (state == 1 ? "Pause" : "Play") : what == 2 ? "Next Song" : what == 3 ? "Previous Song"
+        : what == TRAY_QUIT ? "Quit" : atomic_load(&g_visible) ? "Hide Bloodify" : "Show Bloodify";
+    g_variant_builder_add(&b, "{sv}", "label", g_variant_new_string(label));
+    g_variant_builder_add(&b, "{sv}", "enabled", g_variant_new_boolean(what > 3 || state != 0));
+    return g_variant_builder_end(&b);
+}
+static GVariant *tray_layout(int32_t id, int32_t depth) {
+    GVariantBuilder kids;
+    g_variant_builder_init(&kids, G_VARIANT_TYPE("av"));
+    for (int32_t i = 1; id == 0 && depth != 0 && i <= TRAY_LINES; i++) g_variant_builder_add(&kids, "v", tray_layout(i, 0));
+    return g_variant_new("(i@a{sv}av)", id, tray_line(id), &kids);
+}
+static void tray_pick(int32_t id, const gchar *event) {
+    if (g_strcmp0(event, "clicked") == 0 && id >= 1 && id <= TRAY_LINES && g_tray_says[id - 1]) say(g_tray_says[id - 1], 0.0);
+}
+
+static void tray_method(GDBusConnection *conn, const gchar *sender, const gchar *path, const gchar *iface, const gchar *method, GVariant *params, GDBusMethodInvocation *inv, gpointer user_data) {
+    (void)conn; (void)sender; (void)path; (void)iface; (void)user_data;
+    GVariant *answer = NULL;
+    if (!g_strcmp0(method, "Activate")) say(TRAY_TOGGLE, 0.0);
+    else if (!g_strcmp0(method, "SecondaryActivate")) say(1, 0.0);
+    else if (!g_strcmp0(method, "Scroll")) {
+        gint32 by = 0;
+        const gchar *way = NULL;
+        g_variant_get(params, "(i&s)", &by, &way);
+        if (by && g_ascii_strcasecmp(way, "horizontal")) say(by > 0 ? 7 : 8, 0.0);
+    } else if (!g_strcmp0(method, "GetLayout")) {
+        gint32 id = 0, depth = 0;
+        g_variant_get_child(params, 0, "i", &id);
+        g_variant_get_child(params, 1, "i", &depth);
+        answer = g_variant_new("(u@(ia{sv}av))", atomic_load(&g_tray_turn), tray_layout(id, depth));
+    } else if (!g_strcmp0(method, "GetGroupProperties")) {
+        GVariantBuilder b;
+        GVariantIter *ids = NULL;
+        gint32 id;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a(ia{sv})"));
+        g_variant_get_child(params, 0, "ai", &ids);
+        bool all = g_variant_iter_n_children(ids) == 0;
+        while (g_variant_iter_next(ids, "i", &id)) g_variant_builder_add(&b, "(i@a{sv})", id, tray_line(id));
+        for (id = 0; all && id <= TRAY_LINES; id++) g_variant_builder_add(&b, "(i@a{sv})", id, tray_line(id));
+        g_variant_iter_free(ids);
+        answer = g_variant_new("(a(ia{sv}))", &b);
+    } else if (!g_strcmp0(method, "GetProperty")) {
+        gint32 id = 0;
+        const gchar *name = NULL;
+        g_variant_get(params, "(i&s)", &id, &name);
+        GVariant *all = g_variant_ref_sink(tray_line(id)), *one = g_variant_lookup_value(all, name, NULL);
+        answer = g_variant_new("(v)", one ? one : g_variant_new_string(""));
+        if (one) g_variant_unref(one);
+        g_variant_unref(all);
+    } else if (!g_strcmp0(method, "Event")) {
+        gint32 id = 0;
+        const gchar *event = NULL;
+        g_variant_get_child(params, 0, "i", &id);
+        g_variant_get_child(params, 1, "&s", &event);
+        tray_pick(id, event);
+    } else if (!g_strcmp0(method, "EventGroup")) {
+        GVariantIter *events = NULL;
+        gint32 id;
+        const gchar *event;
+        g_variant_get_child(params, 0, "a(isvu)", &events);
+        while (g_variant_iter_next(events, "(i&svu)", &id, &event, NULL, NULL)) tray_pick(id, event);
+        g_variant_iter_free(events);
+        answer = g_variant_new("(ai)", NULL);
+    } else if (!g_strcmp0(method, "AboutToShow")) answer = g_variant_new("(b)", FALSE);
+    else if (!g_strcmp0(method, "AboutToShowGroup")) answer = g_variant_new("(aiai)", NULL, NULL);
+    g_dbus_method_invocation_return_value(inv, answer);
+}
+
+static GVariant *tray_get_prop(GDBusConnection *conn, const gchar *sender, const gchar *path, const gchar *iface, const gchar *prop, GError **error, gpointer user_data) {
+    (void)conn; (void)sender; (void)path; (void)error; (void)user_data;
+    if (!g_strcmp0(iface, "com.canonical.dbusmenu")) {
+        if (!g_strcmp0(prop, "Version")) return g_variant_new_uint32(3);
+        if (!g_strcmp0(prop, "TextDirection")) return g_variant_new_string("ltr");
+        if (!g_strcmp0(prop, "Status")) return g_variant_new_string("normal");
+        return g_variant_new_strv(NULL, 0);
+    }
+    if (!g_strcmp0(prop, "Category")) return g_variant_new_string("ApplicationStatus");
+    if (!g_strcmp0(prop, "Id")) return g_variant_new_string("bloodify");
+    if (!g_strcmp0(prop, "Title")) return g_variant_new_string("Bloodify");
+    if (!g_strcmp0(prop, "Status")) return g_variant_new_string("Active");
+    if (!g_strcmp0(prop, "WindowId")) return g_variant_new_int32(0);
+    if (!g_strcmp0(prop, "IconPixmap")) return tray_picture();
+    if (!g_strcmp0(prop, "ItemIsMenu")) return g_variant_new_boolean(FALSE);
+    if (!g_strcmp0(prop, "Menu")) return g_variant_new_object_path("/MenuBar");
+    if (!g_strcmp0(prop, "ToolTip")) {
+        pthread_mutex_lock(&g_now_mu);
+        gchar *name = g_utf8_make_valid(g_now.state && g_now.name[0] ? g_now.name : "Bloodify", -1), *by = g_utf8_make_valid(g_now.state ? g_now.by : "", -1);
+        pthread_mutex_unlock(&g_now_mu);
+        GVariant *v = g_variant_new("(sa(iiay)ss)", "", NULL, name, by);
+        g_free(name);
+        g_free(by);
+        return v;
+    }
+    return g_variant_new_string("");
+}
+static const GDBusInterfaceVTable g_tray_vtable = { tray_method, tray_get_prop, NULL, { 0 } };
+
+static void tray_changed(GDBusConnection *conn) {
+    if (!atomic_load(&g_tray)) return;
+    (void)g_dbus_connection_emit_signal(conn, NULL, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip", NULL, NULL);
+    (void)g_dbus_connection_emit_signal(conn, NULL, "/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated", g_variant_new("(ui)", atomic_fetch_add(&g_tray_turn, 1) + 1, 0), NULL);
+}
+
+static void tray_taken(GObject *conn, GAsyncResult *r, gpointer user_data) {
+    (void)user_data;
+    GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(conn), r, NULL);
+    atomic_store(&g_tray, v != NULL);
+    if (v) g_variant_unref(v);
+    bl_wake();
+}
+// A bar that starts later, or again, is told too.
+static void tray_there(GDBusConnection *conn, const gchar *name, const gchar *owner, gpointer user_data) {
+    (void)owner; (void)user_data;
+    g_dbus_connection_call(conn, name, "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", "RegisterStatusNotifierItem", g_variant_new("(s)", g_dbus_connection_get_unique_name(conn)), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, tray_taken, NULL);
+}
+static void tray_gone(GDBusConnection *conn, const gchar *name, gpointer user_data) {
+    (void)conn; (void)name; (void)user_data;
+    atomic_store(&g_tray, false);
+    bl_wake();
+}
+static void tray_start(GDBusConnection *conn) {
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(g_tray_xml, NULL);
+    if (!node) return;
+    if (g_dbus_connection_register_object(conn, "/StatusNotifierItem", node->interfaces[0], &g_tray_vtable, NULL, NULL, NULL) &&
+        g_dbus_connection_register_object(conn, "/MenuBar", node->interfaces[1], &g_tray_vtable, NULL, NULL, NULL))
+        (void)g_bus_watch_name_on_connection(conn, "org.kde.StatusNotifierWatcher", G_BUS_NAME_WATCHER_FLAGS_NONE, tray_there, tray_gone, NULL, NULL);
+    g_dbus_node_info_unref(node);
+}
+
+// Whether there is an icon that brings the window back.
+int32_t bl_tray(void) { return atomic_load(&g_tray); }
+// The window was put away, or is back.
+void bl_away(int32_t away) {
+    atomic_store(&g_visible, !away);
+    mpris_notify_changed();
+}
 
 static void *mpris_thread(void *arg) {
     (void)arg;
@@ -1043,6 +1275,7 @@ static void *mpris_thread(void *arg) {
     g_mpris_conn = g_object_ref(conn);
     pthread_mutex_unlock(&g_mpris_mu);
 
+    tray_start(conn);
     g_main_loop_run(loop);
 
     pthread_mutex_lock(&g_mpris_mu);

@@ -174,6 +174,7 @@ priv fn window_loop(
     let shown = ui.ImageId.none()
     let told_time = false
     let owed = false
+    let away = false
     let pulled = false
     let ticked: i64 = 0
     let zoomed: f32 = 1.0
@@ -229,12 +230,21 @@ priv fn window_loop(
         }
         let fading = look.fade_since > 0 || look.wide_since > 0
         let scripted = script < mode.script.len()
+        if std.os.target() is .Linux && !bare {
+            s.tray = MacWindow.tray() != 0
+            if s.away != away {
+                away = s.away
+                MacWindow.away(if away { 1 } else { 0 })
+                owed = true
+            }
+        }
         // The first round doesn't wait: the window is dressed after it.
         if turns < 3 { r.wake_now() }
         let on_ = r.next(
             mut s,
             { s, mut sh =>
-                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window }, capacity: 1024 })
+                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window && !s.away }, capacity: 1024 })
+                if s.tray && s.to_tray { sh.on_close(.PutAway) }
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
@@ -293,6 +303,10 @@ priv fn window_loop(
                     s.go(.List(LOCAL))
                     changed = true
                 }
+            } else if std.os.target() is .Linux && what >= 44 && what <= 46 {
+                // The tray's: the window comes and goes, or all ends.
+                if what == 46 { r.request_quit() } else { s.away = what == 44 && !s.away }
+                r.wake_now()
             } else if what >= 20 { menu.push(said(what, value, s)) } else { q.push(said(what, value, s)) }
         }
         while script < mode.script.len() && (std.sys.Clock.now() - began) / 1_000_000 >= mode.script[script].0 {

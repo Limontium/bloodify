@@ -130,6 +130,13 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             v.rect("l6", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
             draw_solo_row(mut v, s)
         }
+        if s.tray {
+            v.rect("l7", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+            v.row("tray", ui.Box { h: px(68.0), align: .Center }) { v =>
+                setting(mut v, "s", "Closing the window", if s.to_tray { "The music plays on, and the icon in the tray brings the window back" } else { "Ends Bloodify" })
+                pill(mut v, "b", if s.to_tray { "End it instead" } else { "Keep playing" }, "", false, .ToTray)
+            }
+        }
         v.rect("l4", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("eq", ui.Box { h: px(68.0), align: .Center }) { v =>
             setting(mut v, "s", "Equalizer", if !s.eq_on { "Off" } else if s.preset < 12 { preset_name(s.preset) } else { "Your own curve" })
