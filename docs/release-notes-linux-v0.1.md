@@ -13,7 +13,9 @@ beside it and does not change Mac behavior.
 - Linux platform services: HTTPS/WebSocket via libcurl (proxy environment
   variables honored, http and socks5), secrets in libsecret with a
   mode-0600 file fallback, XDG cache/config paths, clipboard, `xdg-open`.
-- A CPU visualizer and a `.desktop` file/icon are included.
+- A CPU visualizer (`visuals.linux`) and a `.desktop` file/icon (512×512 RGBA, 58 KB) are included.
+- CPU visualizer pixel upload to the window (`upload_image` / `release_image`, BGRA8→RGBA8, max side 480 px) is **implemented, pending live verification** on a desktop session.
+- MPRIS2 D-Bus media keys and metadata (`org.mpris.MediaPlayer2.bloodify` via GDBus/`gio-2.0`; missing session bus is a graceful no-op) are **implemented, pending live verification** on a desktop session. (`mpris:artUrl` is not yet exported.)
 
 ## What does not work yet
 
@@ -23,10 +25,11 @@ beside it and does not change Mac behavior.
   apps do, not through a public player interface. That may break Spotify's
   terms, it can stop working any day, and what Spotify does with an account
   that uses it is up to them.
-- No MPRIS/media-key integration yet.
-- The visualizer's pixels are not connected to the window yet.
-- Local MP3/AAC/ALAC/AIFF decoding is not in this build (honest errors,
-  no fake playback).
+- Local AAC/ALAC/AIFF decoding is not in this build (honest errors,
+  no fake playback). WAV, FLAC, and MP3 (via vendored `minimp3`) decode locally.
+- Visualizer window rendering and live MPRIS2 media keys are implemented in code
+  but have only been compile-/build-checked headlessly; live desktop
+  verification is still pending.
 
 ## Measured numbers
 
@@ -48,9 +51,10 @@ These are single measurements on one machine, not guarantees.
 
 On the build box (Ubuntu 24.04 x86-64, Blood 0.0.23):
 
+- `blood check` ok
 - `librespot` 29/29, `vorbis` 23/23
-- `sound` 28/34 — the 6 failures are the missing `ffmpeg` on that box
-- Full Linux build passes; bundle 7.7 MB there
+- `sound` 29/35 — the 6 failures are the missing `ffmpeg` on that box
+- Full Linux build passes; bundle 7.7M there
 
 On the Arch laptop: `blood check` clean, `vorbis` 23/23, window opens,
 local FLAC playback works.
@@ -62,7 +66,7 @@ Blood is pinned to 0.0.23; newer releases rename APIs this code still uses.
 
 ## Next steps
 
-- MPRIS media keys
-- Connect the visualizer to the window
+- Live-verify MPRIS2 media keys and CPU visualizer rendering on Arch Linux
+- Export `mpris:artUrl` album art for MPRIS2 clients
 - Internet radio (free, no account) as another local-first source
 - Test Spotify playback with a real Premium account
