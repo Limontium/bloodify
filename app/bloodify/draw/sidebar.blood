@@ -184,7 +184,7 @@ fn draw_thing(mut v: ui.View<Msg>, look: Look, s: State, k: u64, c: Cells, small
     }
 }
 
-/// The picture of a thing of the library; a folder and the songs of this Mac have a sign.
+/// The picture of a thing of the library; a folder and the songs of this computer have a sign.
 fn draw_face(mut v: ui.View<Msg>, look: Look, x: Side, size: f32, radius: f32) {
     if !x.folder && x.uri != LOCAL {
         cover(mut v, look, "c", if x.made { look.covers.steady(x.uri, x.cover, size > 128.0) } else { x.cover.clone() }, x.name, size, if sort_of(x.uri) is .Artist { size * 0.5 } else { radius })
@@ -229,7 +229,7 @@ fn draw_side_menu(mut v: ui.View<Msg>, s: State) {
 }
 
 /// An edge that can be dragged: 1 the sidebar's, 2 the right panel's. Not as an overlay: that would be a layer of its own for
-/// macOS, with two more pictures as large as the window, for as long as the edge is there.
+/// Linux, with two more pictures as large as the window, for as long as the edge is there.
 fn draw_edge(mut v: ui.View<Msg>, s: State, which: u8, x: f32) {
     let hot = s.edge == which || s.grabbed == which
     v.row(if which == 1 { "edge1" } else { "edge2" }, ui.Box { w: px(x + 5.0), h: px(s.h - BAR_H), pad: ui.Insets { left: x - 5.0, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { v =>

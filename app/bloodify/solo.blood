@@ -7,7 +7,7 @@ pub enum ToSolo {
     /// The person has agreed: what is missing is fetched from Spotify.
     Start
     Key(str)
-    /// Asks macOS whether we may hear Soloist, for the pictures and the equalizer.
+    /// Asks Linux whether we may hear Soloist, for the pictures and the equalizer.
     Listen
     Off
     /// Removes the key, the pairing and the program.
@@ -18,7 +18,7 @@ pub enum ToSolo {
 /// Whether its sound comes through us.
 @derive(Copy, Eq, Show, bind.Pack) pub enum Hears { Unknown, Asking, Yes, No }
 
-pub bundle SoloWorld = { sound.Mac, soloist.World, MacAny }
+pub bundle SoloWorld = { sound.Linux, soloist.World, DesktopCalls }
 
 priv linear struct Solo {
     s: soloist.Soloist
@@ -70,7 +70,7 @@ priv fn plain(s: soloist.State) -> SoloState {
         .Starting | .Again { .. } => .Starting
         .Unpaired => .Unpaired
         .Ready { .. } | .Resting => .Ready
-        .Failed(t) => if t is .KeyRefused { .BadKey } else { .Failed(on_pc(t.message())) }
+        .Failed(t) => if t is .KeyRefused { .BadKey } else { .Failed(t.message()) }
     }
 }
 
@@ -83,7 +83,7 @@ priv fn Solo.level(mut p: Solo) needs { SoloWorld } {
     p.s.volume(if p.tap is .Some(_) { 100 } else { std.f64.round(place_of_loudness(p.volume.to_f32()).to_f64() * 100.0).to_u64() })
 }
 
-priv fn Solo.unhear(mut p: Solo) needs { sound.Mac } {
+priv fn Solo.unhear(mut p: Solo) needs { sound.Linux } {
     let t = std.mem.replace(mut p.tap, .None)
     if move t is .Some(x) { sound.Tap.close(move x) }
     let s = std.mem.replace(mut p.speaker, .None)
@@ -304,7 +304,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
                         p.s.repeat(.Off)
                         p.level()
                     }
-                    .Failed(t) => if p.ticket != 0 && p.on { let _ = told.try_send(.Failed { ticket: p.ticket, why: on_pc(t.message()), passing: true, refused: .No }) }
+                    .Failed(t) => if p.ticket != 0 && p.on { let _ = told.try_send(.Failed { ticket: p.ticket, why: t.message(), passing: true, refused: .No }) }
                     .Again { .. } => if p.begun {
                         // It fell over: the song goes on where it was.
                         p.stale = []
@@ -377,7 +377,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
         if move old is .Some(o) { sound.Tap.close(move o) }
     }
     if deaf {
-        // The permission was taken away, or the song is silent there: it is heard by itself, and macOS is asked again which.
+        // The permission was taken away, or the song is silent there: it is heard by itself, and Linux is asked again which.
         p.hears = .Unknown
         p.unhear()
         p.level()
@@ -402,7 +402,7 @@ priv fn Solo.end(move p: Solo) needs { SoloWorld } {
     if move speaker is .Some(x) { sound.Speaker.close(move x) }
 }
 
-/// The thread. `silent` never touches the Mac's sound.
+/// The thread. `silent` never touches the system's sound.
 pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToSolo>, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { SoloWorld } {
     let p = Solo { s: soloist.Soloist.new(config.clone()), check: .None, tap: .None, speaker: .None, eq: sound.Eq.new(), hears: .Unknown, block: [], next: .None, stale: [], sought: .None }
     defer Solo.end(move p)
@@ -422,7 +422,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                 .Listen => if !silent && (p.check is .None) {
                     p.hears = .Asking
                     p.looks = 0
-                    let c = try { Option.Some(sound.CaptureCheck.open(MacAny.pid())?) } catch { _ => .None }
+                    let c = try { Option.Some(sound.CaptureCheck.open(DesktopCalls.pid())?) } catch { _ => .None }
                     if c is .None { p.hears = .No }
                     let old = std.mem.replace(mut p.check, move c)
                     if move old is .Some(o) { sound.CaptureCheck.close(move o) }

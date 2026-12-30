@@ -1,4 +1,4 @@
-/// `visuals.linux`: `visuals.metal` for Linux. The same `Stage`, drawn by WebGPU (wgpu-native, on Vulkan).
+/// Linux visualizer stage implemented with WebGPU on Vulkan.
 Package {
     name: "visuals.linux"
     deps: [Dep { name: "visuals" }]

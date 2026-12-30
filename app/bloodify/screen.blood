@@ -128,7 +128,7 @@ const CRISP_LEAST: u64 = 0
 /// Where the soft ones begin; what the first pictures took says soon whether that was too much.
 const SOFT_FIRST: u64 = 2
 
-pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { visuals.metal.Mtl, visuals.linux.Gpu, MacAny, std.sys.Clock, std.sys.Fs } {
+pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { visuals.linux.Gpu, DesktopCalls, std.sys.Clock, std.sys.Fs } {
     // Read when it is first looked at.
     let owns: Vec<Own> = []
     let tell = false
@@ -179,7 +179,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
         }
         let t = std.sys.Clock.now()
         let still = quiet_since != 0 && t - quiet_since > 4_000_000_000
-        let nap: u64 = if !on || visual.is_empty() && drawn > 0 { 3_600_000_000_000 } else if still || MacAny.visible() == 0 { 200_000_000 } else if next > t { next - t } else { 0 }
+        let nap: u64 = if !on || visual.is_empty() && drawn > 0 { 3_600_000_000_000 } else if still || DesktopCalls.visible() == 0 { 200_000_000 } else if next > t { next - t } else { 0 }
         // Own files are looked after while one is on the screen.
         if on { nap = std.num.min(nap, 500_000_000) }
         let m = if nap == 0 { std.Result.ok(inbox.try_recv()) } else {
@@ -197,14 +197,14 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                     stage.close()
                     stage.rest()
                     frame.with { mut f => f = Frame { n: f.n + 1 } }
-                    for k in textures { MacAny.texture_free(k) }
+                    for k in textures { DesktopCalls.texture_free(k) }
                     textures = []
                     size = (0, 0)
                     // Nothing of it stays while nobody looks.
                     hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
                     visual = []
                     given = []
-                    MacAny.give_back()
+                    DesktopCalls.give_back()
                 }
                 .On { w, h, look } => {
                     if !read {
@@ -270,7 +270,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
         }
         let state = now.with { mut n => n }
         if state.playing { quiet_since = 0 } else if quiet_since == 0 { quiet_since = t }
-        if (quiet_since != 0 && t - quiet_since > 4_000_000_000 && drawn > 0) || MacAny.visible() == 0 || visual.is_empty() {
+        if (quiet_since != 0 && t - quiet_since > 4_000_000_000 && drawn > 0) || DesktopCalls.visible() == 0 || visual.is_empty() {
             hand.listen(state, t, ring, 0.0, 0.0)
             rested = true
             continue
@@ -293,8 +293,8 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                 drawn += 1
                 continue
             } }
-            let made: [u64; 6] = [0; 6]
-            if MacAny.textures(w, h, mut made) == 0 {
+            let made: [u64; 3] = [0; 3]
+            if DesktopCalls.textures(w, h, mut made) == 0 {
                 stage.close()
                 continue
             }
@@ -302,7 +302,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
             textures = [x for x in made]
             // The window may still show the last of them: it has its own hold on it.
             frame.with { mut f => f = Frame { n: f.n } }
-            for k in old { MacAny.texture_free(k) }
+            for k in old { DesktopCalls.texture_free(k) }
         }
         let step = std.f64.min((t - ticked).to_f64() / 1.0e9, 0.1)
         ticked = t
@@ -322,7 +322,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
             }
             let params = visual[0].pack(given, tokens, s)?
             let k = textures[drawn % 3]
-            let took = stage.draw(hand.ear[0], params, clock.to_f32(), k, textures[drawn % 3 + 3])?
+            let took = stage.draw(hand.ear[0], params, clock.to_f32(), k)?
             drawn += 1
             of_this += 1
             if drawn % 30 == 0 { bad = 0 }

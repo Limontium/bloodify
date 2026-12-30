@@ -8,7 +8,7 @@ priv const CLIENT_TOKEN_AT: str = "https://clienttoken.spotify.com/v1/clienttoke
 priv const LOGIN5_AT: str = "https://login5.spotify.com/v3/login"
 
 priv fn token_post(url: str, client: str, body: Vec<u8>) -> Request {
-    // macOS would call the body a web form if we did not name it.
+    // Linux would call the body a web form if we did not name it.
     let headers: Vec<(str, str)> = [("Accept", "application/x-protobuf"), ("Content-Type", "application/x-protobuf"), ("User-Agent", USER_AGENT)]
     if !client.is_empty() { headers.push(("Client-Token", client.clone())) }
     Request { method: "POST", url: url.clone(), headers, body: body.clone() }

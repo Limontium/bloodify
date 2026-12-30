@@ -80,7 +80,7 @@ fn Feed.new(preset: sound.Preset, from: u64) -> Feed {
 
 /// Fills the speaker as far as it goes and the bytes that are here reach.
 fn Feed.fill(mut d: Feed, mut song: librespot.Song, s: sound.Speaker)
-    needs { sound.Mac, librespot.Web, librespot.Disk, librespot.Journal, std.sys.Clock } fails { Refused, librespot.Error } {
+    needs { sound.Linux, librespot.Web, librespot.Disk, librespot.Journal, std.sys.Clock } fails { Refused, librespot.Error } {
     while !d.ended {
         if d.sent < d.block.len() {
             let took = s.write(d.block[d.sent..d.block.len()])
@@ -143,7 +143,7 @@ fn clock(seconds: u64) -> str {
 }
 
 pub fn play(w: Wish, move config: librespot.Config)
-    needs { librespot.World, sound.Mac, std.sys.Poll, std.sys.Stdio } fails { Refused, std.sys.IoError, librespot.Error } {
+    needs { librespot.World, sound.Linux, std.sys.Poll, std.sys.Stdio } fails { Refused, std.sys.IoError, librespot.Error } {
     let uri = librespot.Uri.parse(w.link)?
     let session = librespot.Session.open(move config)?
     let song = try { session.song(uri)? } catch { e => {
@@ -173,7 +173,7 @@ pub fn play(w: Wish, move config: librespot.Config)
             started = true
         }
         let now = s.state()
-        if now.error != 0 { fail Refused { why: "macOS wouldn't start the output (error ${now.error})" } }
+        if now.error != 0 { fail Refused { why: "Linux wouldn't start the output (error ${now.error})" } }
         if now.unplugged && !told {
             told = true
             std.sys.Stdio.write_out("\rpaused: the headphones are gone. Enter plays on, Ctrl-C ends.\n")?
@@ -201,7 +201,7 @@ pub fn play(w: Wish, move config: librespot.Config)
 
 /// One command; its exit status. `config` and the layers around are what a test changes.
 pub fn run(args: Vec<str>, move config: librespot.Config) -> u8
-    needs { librespot.World, sound.Mac, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Poll } {
+    needs { librespot.World, sound.Linux, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Poll } {
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         std.sys.Stdio.write_out(HELP) ?? {}
         return 0
@@ -222,7 +222,7 @@ pub fn run(args: Vec<str>, move config: librespot.Config) -> u8
 pub fn main() -> u8 {
     let args = provide { std.sys.Host } { std.os.args() }
     let loud = args.contains("-v") || args.contains("--verbose")
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Vault.Mac("Blood music", false), librespot.Journal.Stderr(loud) } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Vault.Linux("Blood music", false), librespot.Journal.Stderr(loud) } {
         run(args, librespot.Config {})
     }
 }

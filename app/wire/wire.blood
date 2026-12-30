@@ -79,7 +79,7 @@ pub enum FromPage {
     /// The page's own things, to be found again: a `bloodify.Saved` without a queue.
     Keep(str)
     Picture(str)
-    /// One of Apple's signs as a mask, the way the app draws it. `size` in sixteenths of a point, `scale` in thousandths.
+    /// An icon as a mask, the way the app draws it. `size` in sixteenths of a point, `scale` in thousandths.
     Sign { name: str, size: u32, weight: u32, w: u32, h: u32, scale: u32 }
     /// The visualizer shows: the page wants what sounds, and the person's own visuals.
     Listen(bool)

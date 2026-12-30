@@ -140,7 +140,7 @@ pub fn Session.elsewhere(s: Session) -> Option<Playing> {
     s.live.cluster.playing.clone()
 }
 
-/// Shows this Mac in Spotify's list of devices under `name`; "" takes it out again. Other devices can then steer it:
+/// Shows this computer in Spotify's list of devices under `name`; "" takes it out again. Other devices can then steer it:
 /// their wishes come as `Event.Told`.
 pub fn Session.appear(mut s: Session, name: str) needs { World } fails { Error } {
     s.live.on = true

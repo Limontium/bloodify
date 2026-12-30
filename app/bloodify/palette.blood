@@ -26,12 +26,8 @@ pub fn State.key_here(s: State, key: str) -> str {
 
 /// A key as this system names it.
 fn key_on(key: str) -> str {
-    if std.os.target() is .MacOs { return key.clone() }
     key.replace("⌃⌘F", "F11").replace("  ⌘ ", "  ").replace("⌘ ", "Ctrl ").replace("⌘", "Ctrl+").replace("⌫", "Del")
 }
-
-/// Words that name the computer, as they are right on this system.
-pub fn on_pc(words: str) -> str { if std.os.target() is .MacOs { words.clone() } else { words.replace("macOS error", "error").replace("macOS", "Bloodify").replace("Mac", "PC").replace("the Finder", "the file manager").replace("the Keychain", "the keyring").replace("Keychain", "keyring") } }
 
 fn commands(s: State) -> Vec<Hit> {
     let all = [
@@ -50,7 +46,7 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Home", symbol: "house.fill", keys: "⌘1", msg: .Go(.Home) },
         Hit { label: "Search", symbol: "magnifyingglass", keys: "⌘L", msg: .Go(.Search) },
         Hit { label: "Liked Songs", symbol: "heart.fill", keys: "⌘3", msg: .Go(.List(LIKED)) },
-        Hit { label: on_pc("On This Mac"), symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
+        Hit { label: "On This PC", symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
         Hit { label: "Add a folder of songs", symbol: "folder.badge.plus", msg: .AddFolder },
         Hit { label: "Mute", symbol: "speaker.slash.fill", keys: "M", msg: .Mute },
         Hit { label: "Undo", symbol: "arrow.uturn.backward", keys: "⌘Z", msg: .Undo },

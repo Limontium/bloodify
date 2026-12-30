@@ -1,9 +1,5 @@
 // A pretended Soloist: the same words on the command line, in its folder, in its log and on its WebSocket, as Spotify's
 // docs and the real program's `--help` give them. SOLO in the environment is its manner for a test.
-#ifdef __APPLE__
-#include <CommonCrypto/CommonDigest.h>
-#define PLATFORM "macos/aarch64"
-#else
 #define _GNU_SOURCE
 #define PLATFORM "linux/x86_64"
 #include <stddef.h>
@@ -27,7 +23,6 @@ static void CC_SHA1(const char *p, size_t n, unsigned char *out) {
     }
     for (int i = 0; i < 20; i++) out[i] = h[i / 4] >> (24 - 8 * (i % 4));
 }
-#endif
 #include <arpa/inet.h>
 #include <signal.h>
 #include <stdio.h>

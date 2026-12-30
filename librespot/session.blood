@@ -26,7 +26,7 @@ pub struct Account {
     pub hides_explicit: bool
 }
 
-/// What we keep in the Keychain.
+/// What we keep in the keyring.
 priv struct Kept { priv credential: Credential, priv device: str, priv app: Option<AppGrant> = .None }
 
 @derive(Copy)
@@ -149,19 +149,19 @@ priv fn kept_from(data: [u8]) -> Option<Kept> {
     .Some(Kept { credential: Credential { user, form, secret: std.Redacted.new(move secret) }, device, app })
 }
 
-/// Who is signed in on this Mac, without asking Spotify.
+/// Who is signed in on this computer, without asking Spotify.
 pub fn signed_in_as() -> Option<str> needs { Vault } fails { Error } {
     let .Some(data) = Vault.load()? else { return .None }
     let .Some(k) = kept_from(data) else { return .None }
     .Some(k.credential.user.clone())
 }
 
-/// Forgets the sign-in on this Mac.
+/// Forgets the sign-in on this computer.
 pub fn sign_out() needs { Vault } fails { Error } { Vault.erase()? }
 
 // ---- opening
 
-/// A session from the sign-in this Mac keeps. With `first`, the song that `Session.song` will be asked for at once, it
+/// A session from the sign-in this computer keeps. With `first`, the song that `Session.song` will be asked for at once, it
 /// does not wait for the country and the plan, and has the song's key and what else it needs on their way already. A plan
 /// that is not Premium then shows in the next call.
 pub fn Session.open(move config: Config = Config {}, first: Option<Uri> = .None, quality: Quality = .High) -> Session needs { World } fails { Error } {
@@ -170,7 +170,7 @@ pub fn Session.open(move config: Config = Config {}, first: Option<Uri> = .None,
     let .Some(k) = kept_from(data) else { fail .SignedOut }
     let device = k.device.clone()
     let s = session_new(move config, k.credential.clone(), move device, k.app.clone(), began)
-    step(s, "Keychain read")
+    step(s, "Keyring read")
     if first is .Some(u) {
         let facts = facts_of(s, u, quality)
         if facts is .Some(f) { s.first = .Some(Wanted { song: u.id, file: f.file.id }) }
@@ -181,7 +181,7 @@ pub fn Session.open(move config: Config = Config {}, first: Option<Uri> = .None,
     session_begin(move s)?
 }
 
-/// The first session, from the token of the browser sign-in. What it needs later is kept in the Keychain.
+/// The first session, from the token of the browser sign-in. What it needs later is kept in the keyring.
 pub fn Session.first(move token: str, move config: Config = Config {}) -> Session needs { World } fails { Error } {
     let device = std.enc.hex_str(random(20)?)
     let c = Credential { form: 3, secret: std.Redacted.new(std.bytes.of_str(token)) }
@@ -203,7 +203,7 @@ pub fn Session.first(move token: str, move config: Config = Config {}) -> Sessio
         s.close()
         fail e
     } }
-    Journal.note("the sign-in is kept in the Keychain")
+    Journal.note("the sign-in is kept in the keyring")
     s
 }
 
@@ -226,7 +226,7 @@ pub fn check_reach(config: Config = Config {}) -> Reach needs { World } fails { 
     Reach { point: "$host:$port", token_bytes: token.len(), token_lasts: lasts }
 }
 
-/// Puts what the next session needs into the Keychain.
+/// Puts what the next session needs into the keyring.
 priv fn session_keep(s: Session) needs { Vault } fails { Error } {
     Vault.save(kept_bytes(Kept { credential: s.credential.clone(), device: s.device.clone(), app: s.app.clone() }))?
 }

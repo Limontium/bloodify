@@ -1,7 +1,7 @@
 namespace tone
 
 test "what decode writes reads back as the same samples" {
-    provide { std.sys.Host, sound.Mac } {
+    provide { std.sys.Host, sound.Linux } {
         let dir = std.r#test.TempDir.with_prefix("tone")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let one = dir.join("one.wav")?
@@ -17,7 +17,7 @@ test "what decode writes reads back as the same samples" {
 
 /// `play` but for the device and the clock: the callback's work is done by hand, into memory.
 test "a file goes through equalizer and speaker whole, in order and without running dry" {
-    provide { std.sys.Host, sound.Mac } {
+    provide { std.sys.Host, sound.Linux } {
         let dir = std.r#test.TempDir.with_prefix("tone")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let one = dir.join("one.wav")?

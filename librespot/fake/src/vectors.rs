@@ -36,7 +36,7 @@ pub fn run() {
 
     use librespot_protocol as p; use protobuf::Message;
     let mut m = p::keyexchange::ClientHello::new();
-    let b = m.build_info.mut_or_insert_default(); b.set_product(p::keyexchange::Product::PRODUCT_CLIENT); b.product_flags.push(p::keyexchange::ProductFlags::PRODUCT_FLAG_NONE.into()); b.set_platform(p::keyexchange::Platform::PLATFORM_OSX_X86); b.set_version(librespot_core::version::SPOTIFY_VERSION);
+    let b = m.build_info.mut_or_insert_default(); b.set_product(p::keyexchange::Product::PRODUCT_CLIENT); b.product_flags.push(p::keyexchange::ProductFlags::PRODUCT_FLAG_NONE.into()); b.set_platform(p::keyexchange::Platform::PLATFORM_LINUX_X86_64); b.set_version(librespot_core::version::SPOTIFY_VERSION);
     m.cryptosuites_supported.push(p::keyexchange::Cryptosuite::CRYPTO_SUITE_SHANNON.into());
     let d = m.login_crypto_hello.mut_or_insert_default().diffie_hellman.mut_or_insert_default(); d.set_gc(plain[..96].to_vec()); d.set_server_keys_known(1);
     m.set_client_nonce(plain[..16].to_vec()); m.set_padding(vec![0x1e]);
@@ -45,11 +45,15 @@ pub fn run() {
     println!("msg_answer {}", hex::encode(m.write_to_bytes().unwrap()));
     for (n, user, t) in [("token", "", 3), ("kept", "someone", 1)] {
         let mut m = p::authentication::ClientResponseEncrypted::new(); let l = m.login_credentials.mut_or_insert_default(); if !user.is_empty() { l.set_username(user.into()) } l.typ = Some(protobuf::EnumOrUnknown::from_i32(t)); l.set_auth_data(plain[..50].to_vec());
-        let y = m.system_info.mut_or_insert_default(); y.set_cpu_family(p::authentication::CpuFamily::CPU_ARM); y.set_os(p::authentication::Os::OS_OSX); y.set_system_information_string("librespot-87687cb-bloodmus".into()); y.set_device_id("device".into());
+        let y = m.system_info.mut_or_insert_default(); y.set_cpu_family(p::authentication::CpuFamily::CPU_X86_64); y.set_os(p::authentication::Os::OS_LINUX); y.set_system_information_string("librespot-87687cb-bloodmus".into()); y.set_device_id("device".into());
         m.set_version_string(format!("librespot {}", librespot_core::version::SEMVER));
         println!("msg_login_{n} {}", hex::encode(m.write_to_bytes().unwrap()));
     }
-    let mut m = p::clienttoken_http::ClientTokenRequest::new(); m.request_type = p::clienttoken_http::ClientTokenRequestType::REQUEST_CLIENT_DATA_REQUEST.into(); let c = m.mut_client_data(); c.client_version = librespot_core::version::spotify_semantic_version(); c.client_id = librespot_core::SessionConfig::default().client_id; let k = c.mut_connectivity_sdk_data(); k.device_id = "device".into(); let x = k.platform_specific_data.mut_or_insert_default().mut_desktop_macos(); x.system_version = "15.2".into(); x.hw_model = "iMac21,1".into(); x.compiled_cpu_type = "aarch64".into();
+    let mut m = p::clienttoken_http::ClientTokenRequest::new(); m.request_type = p::clienttoken_http::ClientTokenRequestType::REQUEST_CLIENT_DATA_REQUEST.into(); let c = m.mut_client_data(); c.client_version = librespot_core::version::spotify_semantic_version(); c.client_id = librespot_core::SessionConfig::default().client_id; let k = c.mut_connectivity_sdk_data(); k.device_id = "device".into(); let x = k.platform_specific_data.mut_or_insert_default().mut_desktop_linux();
+    x.system_name = "Linux".into();
+    x.system_release = "6.8.0".into();
+    x.system_version = "24.04".into();
+    x.hardware = "x86_64".into();
     println!("msg_client_token {}", hex::encode(m.write_to_bytes().unwrap()));
     let mut m = p::login5::LoginRequest::new(); let i = m.client_info.mut_or_insert_default(); i.client_id = librespot_core::SessionConfig::default().client_id; i.device_id = "device".into(); let q = m.mut_stored_credential(); q.username = "someone".into(); q.data = plain[..50].to_vec();
     println!("msg_login5 {}", hex::encode(m.write_to_bytes().unwrap()));

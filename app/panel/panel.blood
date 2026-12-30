@@ -402,7 +402,7 @@ fn Panel.paint(mut p: Panel) needs { ui.WindowHost } {
     }
 }
 
-/// What of the song's place the page draws above the picture, as macOS does for the app: not under anything that lies over the bar,
+/// What of the song's place the page draws above the picture, as Linux does for the app: not under anything that lies over the bar,
 /// and not where the pointer is.
 fn Panel.apart(p: Panel) -> i32 {
     let s = p.s

@@ -1,7 +1,7 @@
-/// The calls in `mac/run.c`.
+/// Linux process hooks implemented in linux/run.c.
 namespace soloist
 
-pub shareable extern service Mac {
+pub shareable extern service Linux {
     priv fn start(words: [u8], mut fd: i32) -> i32 = "so_start"
     priv fn read(fd: i32, mut out: [u8]) -> u64 = "so_read"
     priv fn write(fd: i32, data: [u8]) -> i32 = "so_write"
@@ -11,40 +11,40 @@ pub shareable extern service Mac {
     priv fn runs(pid: i32, path: [u8]) -> i32 = "so_runs"
 }
 
-/// What this package needs around it. `MacCalls` is for the key's place in the Keychain.
-pub bundle World = { Mac, librespot.MacCalls, librespot.Web, librespot.Journal, std.sys.Clock, std.sys.Fs, std.sys.Process }
+/// What this package needs around it. `LinuxCalls` is for the key's place in the keyring.
+pub bundle World = { Linux, librespot.LinuxCalls, librespot.Web, librespot.Journal, std.sys.Clock, std.sys.Fs, std.sys.Process }
 
 @derive(Copy)
 priv struct Child { pid: i32, fd: i32 }
 
-priv fn launch(words: Vec<str>) -> Option<Child> needs { Mac } {
+priv fn launch(words: Vec<str>) -> Option<Child> needs { Linux } {
     let all: std.bytes.Bytes = std.bytes.Bytes.new()
     for w in words {
         all.push_bytes(std.bytes.of_str(w))
         all.push_byte(0)
     }
     let fd: i32 = -1
-    let pid = Mac.start(all, mut fd)
+    let pid = Linux.start(all, mut fd)
     if pid < 0 { .None } else { .Some(Child { pid, fd }) }
 }
 
 /// Puts what it wrote since the last time onto the end of `out`.
-priv fn hear(c: Child, mut out: str) needs { Mac } {
+priv fn hear(c: Child, mut out: str) needs { Linux } {
     let b: [u8; 4096] = [0; 4096]
     for _ in 0u64..64 {
-        let n = Mac.read(c.fd, mut b)
+        let n = Linux.read(c.fd, mut b)
         if n == 0 { return }
         out.push(std.text.from_utf8_lossy(b[0..n]))
     }
 }
 
 /// Asks it to end, waits two seconds at most, and then makes it.
-priv fn finish(c: Child) needs { Mac, std.sys.Clock } {
-    Mac.kill(c.pid, 15)
+priv fn finish(c: Child) needs { Linux, std.sys.Clock } {
+    Linux.kill(c.pid, 15)
     for i in 0u64..60 {
-        if Mac.ended(c.pid) >= 0 { break }
-        if i == 40 { Mac.kill(c.pid, 9) }
+        if Linux.ended(c.pid) >= 0 { break }
+        if i == 40 { Linux.kill(c.pid, 9) }
         std.sys.Clock.sleep(std.time.millis(50))
     }
-    Mac.close(c.fd)
+    Linux.close(c.fd)
 }

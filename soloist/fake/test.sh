@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs `Soloist` against a pretended one: every line must say ok. No sound, no Spotify, no real key. It uses the Keychain
+# Runs `Soloist` against a pretended one: every line must say ok. No sound, no Spotify, no real key. It uses the keyring
 # entry "Blood music test", and removes it. `NOTES=1 test.sh SCENE` runs one scene and prints its journal.
 here=$(cd "$(dirname "$0")" && pwd); W=${W:-$(mktemp -d)}; bad=0
-cd "$here/../.."; if [ "$(uname)" = Linux ]; then source env-linux.sh; else source env.sh; fi; if [ -z "$FAKE" ]; then FAKE=$W/solofake; blood build soloist.fake.main -o "$FAKE" > "$W/build" 2>&1 || { cat "$W/build"; exit 1; }; fi
+cd "$here/../.."; source env-linux.sh; if [ -z "$FAKE" ]; then FAKE=$W/solofake; blood build soloist.fake.main -o "$FAKE" > "$W/build" 2>&1 || { cat "$W/build"; exit 1; }; fi
 cd "$W" || exit 1; mkdir -p new old web pids
 lim() { perl -e 'my $t=shift; my $p=fork; if(!$p){exec @ARGV or die} $SIG{ALRM}=sub{kill "KILL",$p; exit 124}; alarm $t; waitpid $p,0; exit($?>>8)' "$@"; }
 now=$(date +%s)
@@ -23,7 +23,7 @@ P
 lim 280 python3 web.py > port 2> /dev/null & web=$!
 trap '{ pkill -P $web; wait $web; } 2>/dev/null; pkill -f "$W/" 2>/dev/null; security delete-generic-password -s "Blood music test" > /dev/null 2>&1; secret-tool clear service "Blood music test" > /dev/null 2>&1; true' EXIT
 for i in $(seq 100); do [ -s port ] && break; sleep 0.05; done; port=$(cat port)
-# With REAL=soloist_release_osx_arm64.tar.gz, only Spotify's own one is unpacked, checked and given a made-up key; it is not started.
+# With REAL=soloist_release_x86_64.tar.gz, only Spotify's own one is unpacked, checked and given a made-up key; it is not started.
 if [ -n "$REAL" ]; then mkdir -p real; cp "$REAL" real/real.tar.gz; lim 60 "$FAKE" real "$W/real" 0; exit; fi
 # scene NAME MANNER have|paired|- : in a folder of its own, with the program there already, or paired too
 scene() {

@@ -1,18 +1,18 @@
-/// The threads beside the player and the library: pictures, and the files on this Mac.
+/// The threads beside the player and the library: pictures, and the files on this computer.
 namespace bloodify
 
 /// A picture, cut to size: rows of red, green, blue, alpha.
 pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens: Vec<shader.Setting>, pub tall: u32 = 0 }
 pub enum Painted { Here(Pic), Missing(Want) }
 
-/// What the two workers do: pictures, and the files on this Mac.
+/// What the two workers do: pictures, and the files on this computer.
 pub enum Chore { Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
-pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny } {
+pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, DesktopCalls } {
     let busy = false
     loop {
-        // After a burst of pictures what they needed goes back to macOS.
+        // After a burst of pictures what they needed goes back to Linux.
         let m = inbox.recv_timeout(if busy { 700_000_000 } else { 3_600_000_000_000 })
         if m is .Err(.Closed) { return }
         let got = std.Result.ok(move m)
@@ -29,7 +29,7 @@ pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.
             wake()
         } else if busy {
             busy = false
-            MacAny.give_back()
+            DesktopCalls.give_back()
         }
     }
 }
@@ -114,7 +114,7 @@ priv fn files(m: ToFiles, news: std.sync.Channel<News>) needs { std.sys.Fs, std.
                     }
                 }
                 let n = rows.len()
-                let _ = news.try_send(.List { list: List { uri: LOCAL, name: on_pc("On This Mac"), rows, total: n }, songs })
+                let _ = news.try_send(.List { list: List { uri: LOCAL, name: "On This PC", rows, total: n }, songs })
             }
         }
 }

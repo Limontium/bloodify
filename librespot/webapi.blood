@@ -25,7 +25,7 @@ pub fn Session.app(s: Session) -> Option<str> {
 }
 
 /// Takes the app the person just agreed to in the browser (`BrowserLogin.for_app`), after a look whether the same
-/// account did so. Kept in the Keychain with the sign-in.
+/// account did so. Kept in the keyring with the sign-in.
 pub fn Session.take_app(mut s: Session, move b: BrowserLogin) needs { World } fails { Error } {
     let client = b.client.clone()
     let t = finish_login(move b, 10)?
@@ -60,7 +60,7 @@ pub fn Session.drop_app(mut s: Session) needs { Vault } fails { Error } {
 priv fn app_token(mut s: Session) -> str needs { World } fails { Error } {
     if token_text(s.app_token, std.sys.Clock.now()) is .Some(t) { return t }
     let doing = "renewing the pass for your app"
-    // Each pass serves once, and the player and `spot` share it: the one in the Keychain is the newest.
+    // Each pass serves once, and the player and `spot` share it: the one in the keyring is the newest.
     let kept: Option<Kept> = try { if Vault.load()? is .Some(b) { kept_from(b) } else { .None } } catch { e => {
         Journal.note("going on with the pass we have: ${e.message()}")
         .None

@@ -4,7 +4,7 @@ namespace sound
 priv const NS: u64 = 1_000_000_000
 
 /// Pulls `frames` in blocks of 512, the first at `at` ns.
-priv fn pulled(s: Speaker, frames: u64, at: u64) -> Vec<f32> needs { Mac } {
+priv fn pulled(s: Speaker, frames: u64, at: u64) -> Vec<f32> needs { Linux } {
     let out: Vec<f32> = Vec.filled(frames * 2, 9.0)
     let done: u64 = 0
     while done < frames {
@@ -25,7 +25,7 @@ priv fn largest_step(v: [f32]) -> f64 {
 priv fn steady(frames: u64, size: f32) -> Vec<f32> { Vec.filled(frames * 2, size) }
 
 test "samples come out untouched and in order, however they are cut" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(3000)?
         defer s.close()
         s.resume()
@@ -51,7 +51,7 @@ test "samples come out untouched and in order, however they are cut" {
 }
 
 test "paused at first; pausing and going on loses nothing and doesn't click" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(44_100)?
         defer s.close()
         let _ = s.write(steady(20_000, 0.5))
@@ -83,7 +83,7 @@ test "paused at first; pausing and going on loses nothing and doesn't click" {
 }
 
 test "running dry is silence, dies away and is counted" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(44_100)?
         defer s.close()
         s.resume()
@@ -113,7 +113,7 @@ test "running dry is silence, dies away and is counted" {
 }
 
 test "a flush drops what waits, at any moment, without a click" {
-    provide { Mac } {
+    provide { Linux } {
         for left in [0u64, 1, 100, 440, 441, 442, 5000] {
             let s = Speaker.silent(44_100)?
             defer s.close()
@@ -143,7 +143,7 @@ test "a flush drops what waits, at any moment, without a click" {
 }
 
 test "volume glides, starts where it was set, and ends exactly" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(44_100)?
         defer s.close()
         s.volume(0.25)
@@ -164,7 +164,7 @@ test "volume glides, starts where it was set, and ends exactly" {
 }
 
 test "heard follows the clock, not the ring" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(44_100)?
         defer s.close()
         s.resume()
@@ -194,7 +194,7 @@ test "heard follows the clock, not the ring" {
 }
 
 test "pulled-out headphones: silence at once, and paused" {
-    provide { Mac } {
+    provide { Linux } {
         let s = Speaker.silent(44_100)?
         defer s.close()
         s.resume()

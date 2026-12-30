@@ -1,4 +1,4 @@
-/// `spot` against a pretended Spotify on this Mac, for tests only: see README.md. It has two verbs more:
+/// `spot` against a pretended Spotify on this computer, for tests only: see README.md. It has two verbs more:
 /// `hold SECONDS` keeps a session alive, and `seek SONG FILE` compares bytes from many places with the whole file,
 /// then reads it through, and looks how much memory that takes.
 namespace librespot.fake
@@ -23,7 +23,7 @@ priv fn connect(config: librespot.Config) needs { librespot.World, std.sys.Stdio
     let s = librespot.Session.open(config.clone())?
     defer librespot.Session.close(move s)
     let song = "spotify:track:0wcFtOGNXQnQFZ8QRh12U1"
-    s.appear("A Mac")?
+    s.appear("A PC")?
     s.volume_here(50)?
     let start = std.sys.Clock.now()
     let step: u64 = 0
@@ -224,7 +224,7 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("FAKE_PORT names the port of the pretended Spotify")
             return 2
         }
-        provide { librespot.MacCalls, librespot.Web.Mac, librespot.Web.Local(port), librespot.Vault.Mac("Blood music test", true), librespot.Disk.Mac(std.sys.Env.var("FAKE_DISK") ?? "", std.num.parse_u64(std.sys.Env.var("FAKE_DISK_MOST") ?? "") ?? 500_000_000), librespot.Journal.Stderr(args.contains("-v")) } {
+        provide { librespot.LinuxCalls, librespot.Web.Linux, librespot.Web.Local(port), librespot.Vault.Linux("Blood music test", true), librespot.Disk.Linux(std.sys.Env.var("FAKE_DISK") ?? "", std.num.parse_u64(std.sys.Env.var("FAKE_DISK_MOST") ?? "") ?? 500_000_000), librespot.Journal.Stderr(args.contains("-v")) } {
             let config = librespot.Config { access_point_key: key }
             try {
                 if args.len() > 1 && args[0] == "hold" {

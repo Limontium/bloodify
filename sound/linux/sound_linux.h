@@ -1,4 +1,4 @@
-// What Blood calls in this folder. Exact ABI match with ../mac/sound_mac.h.
+// Linux sound ABI shared with sound/backend.blood.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

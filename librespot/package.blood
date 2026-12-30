@@ -5,11 +5,6 @@ Package {
     deps: [Dep { name: "proto", source: .Blood, caps: [] }]
     ffi: Ffi {
         symbols: ["bm_*"]
-        macos: Link {
-            c_sources: ["mac/mac.m"]
-            c_flags: ["-fobjc-arc", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["Foundation", "Security"]
-        }
         linux: Link {
             c_sources: ["linux/linux.c"]
             c_flags: [

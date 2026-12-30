@@ -1,8 +1,7 @@
 namespace librespot
 
 test "linux web layer basics and os_version" {
-    if !(std.os.target() is .Linux) { return }
-    provide { MacCalls, Web.Mac } {
+    provide { LinuxCalls, Web.Linux } {
         assert Web.quiet()
         assert !Web.os_version().is_empty()
         assert Web.start(Request { url: "not-a-url" }) == 0
@@ -13,8 +12,7 @@ test "linux web layer basics and os_version" {
 }
 
 test "linux vault layer round-trip" {
-    if !(std.os.target() is .Linux) { return }
-    provide { MacCalls, Vault.Mac("Bloodify linux_tests", true) } {
+    provide { LinuxCalls, Vault.Linux("Bloodify linux_tests", true) } {
         Vault.erase()?
         assert (Vault.load()?) is .None
         let secret = b"\x00\x01bloodify-linux-vault\xff"
@@ -26,9 +24,8 @@ test "linux vault layer round-trip" {
 }
 
 test "linux disk layer round-trip" {
-    if !(std.os.target() is .Linux) { return }
     let folder = "/tmp/bloodify-linux-layer-test"
-    provide { MacCalls, Disk.Mac(folder, 128_000) } {
+    provide { LinuxCalls, Disk.Linux(folder, 128_000) } {
         Disk.clear()
         assert Disk.open("../bad.song", true) == 0
         let name = "00000000000000000000000000000000000000aa.song"

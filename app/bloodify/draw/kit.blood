@@ -9,7 +9,7 @@ const BOLD: u8 = 20
 /// Digits of one width, for times.
 const DIGITS: u8 = 21
 
-/// The ways the window can be set: titles in Instrument Serif over macOS's type, the same over Geist, or one of the two alone.
+/// The ways the window can be set: titles in Instrument Serif over Linux's type, the same over Geist, or one of the two alone.
 @derive(Copy, Eq)
 pub enum Type { Serif, SerifGeist, System, Geist }
 
@@ -18,7 +18,7 @@ pub fn Type.title_scale(t: Type) -> f32 { match t { .System => 0.8, .Geist => 0.
 
 /// Gives the window its type. `dir` holds the fonts that come with the app; they are under the Open Font License.
 pub fn set_type(mut sh: ui.Window, t: Type, dir: str) needs { ui.WindowHost } {
-    let system = ".AppleSystemUIFont"
+    let system = "sans-serif"
     for (face, weight, file) in [(REGULAR, 0u8, "regular"), (MEDIUM, 1, "medium"), (HALF, 2, "half"), (BOLD, 3, "bold"), (DIGITS, 0, "regular")] {
         if !(t is .Geist | .SerifGeist) || !sh.font(face, "$dir/geist-$file.ttf", weight) { let _ = sh.font(face, system, weight) }
     }
@@ -45,7 +45,7 @@ const BRIGHT: u32 = 0xff3550
 /// changes it and is drawn in the same breath.
 pub linear struct Look {
     pub covers: Covers
-    /// What of the song's place macOS draws above this: 1 the line, 2 the clock.
+    /// Playback overlays supplied by the host: 1 the line, 2 the clock.
     pub apart: i32 = 0
     /// The visual's picture; none while nothing is drawn.
     pub visual: ui.ImageId
@@ -165,16 +165,10 @@ fn symbol(mut v: ui.View<Msg>, way: Way, key: str, name: str, box_: f32, size_: 
         }
         return
     }
-    if std.os.target() is .Linux {
-        // The Linux shell has no SF Symbols and bundled Geist lacks most icon glyphs; draw every
-        // icon as crisp vector shapes on a canvas so icons never render as tofu on any distro.
-        v.col(key, ui.Box { w: px(box), h: px(box), align: .Center, justify: .Center }) { v =>
-            v.decorative()
-            linux_icon(mut v, name, size, weight, color)
-        }
-        return
+    v.col(key, ui.Box { w: px(box), h: px(box), align: .Center, justify: .Center }) { v =>
+        v.decorative()
+        linux_icon(mut v, name, size, weight, color)
     }
-    v.system_symbol(key, name, box, size, weight, ui.IconTint.Color { color })
 }
 
 priv fn ic_pt(s: f32, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * s, y * s) }

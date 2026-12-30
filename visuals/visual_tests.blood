@@ -20,10 +20,9 @@ test "a small visual is read" {
     assert v.name() == "Small"
     assert v.sliders().len() == 2
     assert v.wgsl().contains("textureSampleLevel(vis_last, vis_smooth, uv, 0.0)")
-    assert v.msl().contains("_f.last.sample(vis_smooth, v0, level(0.0f))")
     for mark in 70001u64..70007 {
         let m: str = "$mark"
-        assert !v.wgsl().contains(m) && !v.msl().contains(m)
+        assert !v.wgsl().contains(m)
     }
 }
 
@@ -103,11 +102,10 @@ test "work is bounded before anything runs" {
         assert !v.wgsl().contains("4096u) { break; }")
         if l.source.contains("for (") {
             assert v.wgsl().contains("if (shaderIterationBudget >= 256u) { break; }")
-            assert v.msl().contains("_b >= 256u")
         }
     }
     let endless = Visual.read("fn shade(uv: vec2f, px: vec2f) -> vec4f { var c = 0.0; loop { c += 1.0; } return vec4f(c); }")?
-    assert endless.msl().contains("_b >= 256u")
+    assert endless.wgsl().contains("shaderIterationBudget >= 256u")
     // Each calls the one before four times: a million calls out of a short text.
     let tower: str = "fn f0(x: f32) -> f32 { return sin(x); }\n"
     for i in 1u64..=10 { tower.push("fn f$i(x: f32) -> f32 { return f${i - 1}(x) + f${i - 1}(x + 1.0) + f${i - 1}(x + 2.0) + f${i - 1}(x + 3.0); }\n") }

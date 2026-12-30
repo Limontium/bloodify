@@ -1,4 +1,4 @@
-# Source this on Linux: puts the Blood toolchain on PATH without macOS Xcode/SDK variables.
+# Linux compiler environment for Bloodify.
 export PATH="$HOME/.blood/bin:$PATH"
 # Route Blood's clang through the wrapper that re-enables GNU inline asm
 # (needed by pkg/ui on Clang 23 / Arch). Keep a user-set BLOOD_CC as the

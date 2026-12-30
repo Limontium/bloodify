@@ -1,4 +1,4 @@
-/// Files made by ffmpeg and read by both: these tests need it (`brew install ffmpeg`).
+/// Files made by ffmpeg and read by both: these tests need it (`install ffmpeg`).
 namespace sound
 
 priv fn ffmpeg(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
@@ -32,7 +32,7 @@ priv fn made() -> Vec<Made> {
     ]
 }
 
-priv fn read_all(mut f: File) -> Vec<f32> needs { Mac } fails { Error } {
+priv fn read_all(mut f: File) -> Vec<f32> needs { Linux } fails { Error } {
     let out: Vec<f32> = []
     let block: Vec<f32> = Vec.filled(2 * 1777, 0.0)
     loop {
@@ -43,7 +43,7 @@ priv fn read_all(mut f: File) -> Vec<f32> needs { Mac } fails { Error } {
     out
 }
 
-priv fn whole(path: str) -> Vec<f32> needs { Mac } fails { Error } {
+priv fn whole(path: str) -> Vec<f32> needs { Linux } fails { Error } {
     let f = File.open(path)?
     defer f.close()
     read_all(mut f)?
@@ -62,7 +62,7 @@ priv fn worst_difference(a: [f32], b: [f32]) -> f64 {
 }
 
 test "every format gives ffmpeg's samples, and seeking finds the very same place" {
-    provide { std.sys.Host, Mac } {
+    provide { std.sys.Host, Linux } {
         let dir = std.r#test.TempDir.with_prefix("sound-files")?
         defer std.r#test.TempDir.close_quiet(move dir)
         for m in made() {
@@ -100,7 +100,6 @@ test "every format gives ffmpeg's samples, and seeking finds the very same place
                 for i in 0..got * 2 { moved = std.f64.max(moved, (part[i].to_f64() - ours[at * 2 + i].to_f64()).abs()) }
             }
             dbg(moved)
-            // macOS's AAC decoder rounds its last bit differently now and then after a jump.
             assert moved <= (if m.format is .Aac { 0.000_001 } else { 0.0f64 })
             f.seek(1 << 60)?
             assert f.read(mut part)? == 0
@@ -112,7 +111,7 @@ test "every format gives ffmpeg's samples, and seeking finds the very same place
 }
 
 test "mono is doubled and surround mixed down" {
-    provide { std.sys.Host, Mac } {
+    provide { std.sys.Host, Linux } {
         let dir = std.r#test.TempDir.with_prefix("sound-mix")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let mono = dir.join("mono.wav")?
@@ -133,7 +132,7 @@ test "mono is doubled and surround mixed down" {
 }
 
 test "what isn't sound is refused" {
-    provide { std.sys.Host, Mac } {
+    provide { std.sys.Host, Linux } {
         let dir = std.r#test.TempDir.with_prefix("sound-bad")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("text.mp3")?
@@ -145,7 +144,7 @@ test "what isn't sound is refused" {
     }
 }
 
-priv fn open_error(path: str) -> Option<Error> needs { Mac } {
+priv fn open_error(path: str) -> Option<Error> needs { Linux } {
     try {
         let f = File.open(path)?
         f.close()

@@ -1,10 +1,10 @@
-/// No real tap here: it would make macOS ask the person. Samples are put in by hand, for nobody's pid.
+/// No real tap here: it would make Linux ask the person. Samples are put in by hand, for nobody's pid.
 namespace sound
 
-priv fn put(t: Tap, samples: [f32]) needs { Mac } { Mac.tap_put(t.handle, samples) }
+priv fn put(t: Tap, samples: [f32]) needs { Linux } { Linux.tap_put(t.handle, samples) }
 
 test "what is tapped goes through equalizer and speaker whole and in order" {
-    provide { Mac } {
+    provide { Linux } {
         let t = tap_on(0, true)?
         defer t.close()
         let s = Speaker.silent(ROOM * 2)?
@@ -39,7 +39,7 @@ test "what is tapped goes through equalizer and speaker whole and in order" {
 }
 
 test "a gap makes a new cushion, a pause drops, and a faster clock never piles up" {
-    provide { Mac } {
+    provide { Linux } {
         let t = tap_on(0, true)?
         defer t.close()
         let s = Speaker.silent(ROOM * 2)?
@@ -81,7 +81,7 @@ test "a gap makes a new cushion, a pause drops, and a faster clock never piles u
 }
 
 test "after a pause what is heard is counted from where the pictures count" {
-    provide { Mac } {
+    provide { Linux } {
         let t = tap_on(0, true)?
         defer t.close()
         let s = Speaker.silent(ROOM * 2)?

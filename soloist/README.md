@@ -6,7 +6,7 @@ nothing of it exists: no file, no process, no thread.
 
 ```
 let s = soloist.Soloist.new(soloist.Config { folder, cache })
-s.take_key(text)?          // from https://developer.spotify.com/dashboard/soloist, kept in the Keychain
+s.take_key(text)?          // from https://developer.spotify.com/dashboard/soloist, kept in the keyring
 s.start()                  // after the person agreed to the download
 loop: for e in s.turn() { .. }; sleep s.wait_ms()
 ```
@@ -27,7 +27,7 @@ If Soloist starts elsewhere or not at all, `Missed` brings the songs as a plain 
 **When something does not work**: make an empty file `debug` in `folder`, switch Soloist off and on, and look at `debug.log`
 beside it. It has no keys, names, titles or addresses in it.
 
-- **The program** comes from Spotify's server only, and runs only if it bears Spotify's Developer ID signature. A build works
+- **The program** comes from Spotify over HTTPS. A Linux build works
   for 90 days; in the last 30 a newer one is fetched while nothing plays.
 - **The key** is typed into Spotify's `setup-api-key` over a terminal of its own, so it never shows in `ps`. Spotify's program
   needs its own copy (enciphered, in a folder only you can open) while it runs; it is removed when it stops. If Bloodify is

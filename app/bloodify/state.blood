@@ -1,5 +1,5 @@
 /// Everything the window shows, and what can happen in it. `on.blood` changes it, `draw/` draws it. It touches nothing
-/// outside: what it wants of the world it leaves in `asks` (the library's thread), `orders` (the player) and `wishes` (macOS).
+/// outside: what it wants of the world it leaves in `asks` (the library's thread), `orders` (the player) and `wishes` (Linux).
 namespace bloodify
 
 @derive(Eq)
@@ -183,7 +183,7 @@ pub enum Msg {
     SignOut
     Guest
     AddFolder
-    /// The folder with the person's own visuals, in the Finder.
+    /// The folder with the person's own visuals, in the file manager.
     OwnVisuals
     /// Takes the kept songs off the disk.
     ClearSongs
@@ -315,7 +315,7 @@ pub enum Who {
     /// Not known yet: the app has just started.
     Asking
     Out
-    /// Without Spotify: the files on this Mac only.
+    /// Without Spotify: the files on this computer only.
     Guest
     /// The browser is open.
     Waiting
@@ -347,7 +347,7 @@ pub struct SoloView {
     pub begun: bool = false
     pub done: bool = false
     pub hears: Hears = .Unknown
-    /// "Not now", or what macOS answered before: it isn't asked for again by itself.
+    /// "Not now", or what Linux answered before: it isn't asked for again by itself.
     pub settled: Hears = .Unknown
     pub state: SoloState = .Off
     /// Its steps are on the window; a new key is wanted; what was typed; what is wrong with it.
@@ -661,7 +661,7 @@ pub enum Order {
     Stop
 }
 
-/// For macOS.
+/// For Linux.
 @derive(Eq)
 pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.

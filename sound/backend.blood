@@ -1,8 +1,8 @@
 /// The C in this folder, as Blood sees it.
 namespace sound
 
-/// The part of this package that is macOS. Provide it once, near `main`.
-pub shareable extern service Mac {
+/// The part of this package that is Linux. Provide it once, near `main`.
+pub shareable extern service Linux {
     priv fn file_open(path: [u8], mut info: FileInfo, mut out: u64) -> i32 = "sm_file_open"
     priv fn file_close(file: u64) = "sm_file_close"
     priv fn file_read(file: u64, mut out: [f32]) -> i64 = "sm_file_read"
@@ -27,15 +27,15 @@ pub shareable extern service Mac {
     priv fn tap_put(t: u64, samples: [f32]) = "sm_tap_put"
 }
 
-/// `SM_NO_ENTRY` in `sound_mac.h`
+/// `SM_NO_ENTRY` in `sound_linux.h`
 priv const NO_ENTRY: i32 = 1
 
-/// What macOS can't do, and its own code for why.
+/// What Linux can't do, and its own code for why.
 @derive(Copy, std.Eq)
 pub enum Error {
     /// There's no such file, or it can't be read.
     Missing
-    /// Not sound, or of a kind macOS doesn't know.
+    /// Not sound, or of a kind Linux doesn't know.
     NotSound
     /// The file is damaged.
     Damaged { code: i32 }
@@ -46,9 +46,9 @@ pub enum Error {
 pub fn Error.message(e: Error) -> str {
     match e {
         .Missing => "no such file, or it can't be read"
-        .NotSound => "not a sound file macOS can read"
-        .Damaged { code } => "the file is damaged (macOS error $code)"
-        .NoSpeaker { code } => "no speaker to play on (macOS error $code)"
+        .NotSound => "not a sound file Linux can read"
+        .Damaged { code } => "the file is damaged (error $code)"
+        .NoSpeaker { code } => "no speaker to play on (error $code)"
     }
 }
 

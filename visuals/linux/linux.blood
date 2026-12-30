@@ -1,7 +1,6 @@
 namespace visuals.linux
 
-// WebGPU, called through `gpu.c`. Two pictures take turns: the one being drawn, and the last one it may look at. How much
-// is drawn at once, and when a visual is too slow, is what `visuals.metal` does; a change there belongs here too.
+// WebGPU alternates two images so each frame can sample its predecessor.
 //
 // The GPU belongs to everything on the screen, and work given to it cannot be called back. So nobody's visual gets a whole
 // picture on trust: a new one draws 64 pixels, then a thousand, then sixteen thousand, and what those took says whether the

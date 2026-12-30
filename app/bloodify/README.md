@@ -1,10 +1,10 @@
 # Bloodify
 
-A Spotify player for the Mac, written in Blood. It needs Spotify Premium for Spotify's songs; songs on the Mac play without.
+Bloodify plays local files on Linux and streams Spotify music with Premium.
 
-    app/bloodify/build.sh        builds out/Bloodify.app
+    app/bloodify/build-linux.sh
 
-Then open `out/Bloodify.app`. **V** turns the window into the visualizer and back, **⌘K** finds and does everything; the other keys are under Settings.
+Run `out/bloodify-linux/bloodify`. Press V for the visualizer or Ctrl+K for commands.
 
 ## How it is put together
 
@@ -18,21 +18,16 @@ Five kinds of threads, which talk through channels only:
 
 A change shows at once and is sent after. If Spotify refuses it, it is taken back here too (`model/library.blood`).
 
-`mac/bloodify.m` is what only macOS offers: media keys and Now Playing, the menu bar, choosing a folder, moving the window, textures. `linux/bloodify.c` has the same calls for Linux.
+`linux/bloodify.c` provides MPRIS, tray integration, folder selection and clipboard access.
 
-`canvas.blood` stands between the visuals' thread and the GPU: Metal on the Mac, WebGPU on Linux. The Mac's window takes each picture as a texture; on Linux it takes them as bytes.
+`canvas.blood` renders through WebGPU on Vulkan. The window receives RGBA pixels.
 
-## Where it keeps things
-
-- `~/Library/Application Support/Bloodify`: `state.json` (where it was), `library.json` (what it showed), `Visuals` (your own `.wgsl` files)
-- `~/Library/Caches/Bloodify`: covers, and songs that were heard, as Spotify sends them (at most 500 MB; Settings clears them)
-- the Keychain, entry "Bloodify": the sign-in
+See the [Linux guide](linux/README.md) for data and cache paths.
 
 ## Tests
 
     blood test app/bloodify                              the model, the player to the frame, clicks and keys
     blood run bloodify.shots.main -- OUT                 pictures of every screen, without a window
-    blood build bloodify.real.main -o out/real            the app in a real window behind the desktop, with real clicks and keys
     blood run bloodify.fake.main -- HOME SCENE MS [PNG]  the whole app without a window or a sound
 
 The last one has a made-up library, or talks to the pretended Spotify of `librespot/fake` (see `pretend/fake.blood`).

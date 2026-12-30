@@ -3,7 +3,7 @@ namespace librespot
 /// What can go wrong. No message ever holds a token, a key or a credential.
 @derive(Eq, Show)
 pub enum Error {
-    /// Nobody is signed in on this Mac.
+    /// Nobody is signed in on this computer.
     SignedOut
     /// Spotify turned the sign-in down; `why` is its own reason.
     Refused { why: str }
@@ -31,9 +31,9 @@ pub enum Error {
     Http { doing: str, status: u32 }
     /// An answer that makes no sense to us.
     Garbled { doing: str, why: str }
-    /// The Keychain said no.
-    Keychain { doing: str, status: i32 }
-    /// The Mac could not do something of its own.
+    /// The keyring said no.
+    Keyring { doing: str, status: i32 }
+    /// The system could not do something of its own.
     System { doing: str, why: str }
 }
 
@@ -59,8 +59,8 @@ pub fn Error.message(e: Error) -> str {
             _ => "Spotify answered with an error while $doing (HTTP $status).",
         },
         .Garbled { doing, why } => "Spotify's answer while $doing made no sense: $why.",
-        .Keychain { doing, status } => "The Keychain failed while $doing (status $status).",
-        .System { doing, why } => "This Mac failed while $doing: $why.",
+        .Keyring { doing, status } => "The keyring failed while $doing (status $status).",
+        .System { doing, why } => "This PC failed while $doing: $why.",
     }
 }
 

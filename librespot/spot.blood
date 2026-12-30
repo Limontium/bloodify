@@ -6,8 +6,8 @@ priv const HELP: str = """
 
       spot login                     sign in on Spotify's own page in your browser, once
       spot status                    who is signed in, and whether Spotify answers
-      spot check                     whether this Mac reaches Spotify; needs no sign-in
-      spot logout                    forget the sign-in on this Mac
+      spot check                     whether this computer reaches Spotify; needs no sign-in
+      spot logout                    forget the sign-in on this computer
 
       spot track SONG                what Spotify knows about a song or an episode
       spot get SONG [-o FILE]        save a song as an Ogg Vorbis file
@@ -54,8 +54,6 @@ priv const HELP: str = """
       -v, --verbose                  tell every step; no passwords, tokens or keys appear in it
       -h, --help                     this text
 
-    The sign-in lies in your Keychain as "Blood music". macOS may ask whether spot may read it after spot was
-    built again; "Always Allow" is right then. If something fails, run it once more with -v.
 
     Your own app adds an official second way, for when the first is slow or closed. Make one at
     https://developer.spotify.com/dashboard with the redirect address http://127.0.0.1:8989/login and "Web API"
@@ -225,7 +223,7 @@ priv fn one_of(o: Order, k: librespot.Kind) fails { Usage, librespot.Error } {
 priv fn show_page(o: Order, url: str) needs { std.sys.Stdio, std.sys.Process } {
     let shown = false
     if o.browser {
-        let c = std.sys.command("/usr/bin/open")
+        let c = std.sys.command("/usr/bin/xdg-open")
         std.sys.arg(mut c, url)
         shown = try {
             std.sys.Process.run(c)?
@@ -234,7 +232,7 @@ priv fn show_page(o: Order, url: str) needs { std.sys.Stdio, std.sys.Process } {
             std.sys.Nonzero { .. } | std.sys.IoError { .. } => false,
         }
     }
-    say(if shown { "Your browser shows Spotify's page. If it does not, open this link:\n\n$url\n" } else { "Open this link in a browser on this Mac:\n\n$url\n" }) ?? ()
+    say(if shown { "Your browser shows Spotify's page. If it does not, open this link:\n\n$url\n" } else { "Open this link in a browser on this PC:\n\n$url\n" }) ?? ()
 }
 
 priv fn own_app(o: Order, mut s: librespot.Session) needs { librespot.World, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, librespot.Error } {
@@ -554,7 +552,7 @@ priv fn get(o: Order, mut s: librespot.Session) needs { librespot.World, std.sys
 pub fn main() -> u8 {
     let args = provide { std.sys.Host } { std.os.args() }
     let loud = args.contains("-v") || args.contains("--verbose")
-    provide { std.sys.Host, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Blood music", false), librespot.Disk.None, librespot.Journal.Stderr(loud) } {
+    provide { std.sys.Host, librespot.LinuxCalls, librespot.Web.Linux, librespot.Vault.Linux("Blood music", false), librespot.Disk.None, librespot.Journal.Stderr(loud) } {
         run(args, librespot.Config {})
     }
 }

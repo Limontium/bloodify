@@ -27,7 +27,7 @@
 #include <time.h>
 #include <unistd.h>
 
-// Matches mac.blood KEY_NOT_FOUND so existing Vault code behaves identically.
+// Matches backend.blood KEY_NOT_FOUND so existing Vault code behaves identically.
 #define BM_KEY_NOT_FOUND (-25300)
 #define BM_KEY_BUF_SMALL (-25299)
 #define BM_MAX_WS_MSG    (16u << 20)

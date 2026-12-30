@@ -1,4 +1,4 @@
-// Signs and coloured glyphs: a mask or a picture out of an atlas, as icon_fs in mac/shaders.metal.inc.
+// Signs and coloured glyphs from the atlas.
 fn slot_cov(ix: u32, pt: vec2f) -> f32 {
     if (ix >= arrayLength(&clips) || ix == 0xffffu) { return 1.0; }
     return clip_coverage(clips[ix], pt, 0.5 / max(u.scale, 1.0));

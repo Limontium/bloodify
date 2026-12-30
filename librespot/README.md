@@ -6,8 +6,8 @@ by Spotify.
 
 ## `spot`
 
-    librespot/build.sh                  # builds and signs out/spot
-    out/spot check                      # does this Mac reach Spotify? no sign-in needed
+    librespot/build.sh                  # builds out/spot
+    out/spot check                      # does this computer reach Spotify? no sign-in needed
     out/spot login                      # once, on Spotify's own page
     out/spot get https://open.spotify.com/track/4GNcXTGWmnZ3ySrqvol3o4 -o song.ogg
 
@@ -19,7 +19,7 @@ by Spotify.
 ## The library
 
 ```blood
-provide { std.sys.Host, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Blood music", false), librespot.Journal.Quiet } {
+provide { std.sys.Host, librespot.LinuxCalls, librespot.Web.Linux, librespot.Vault.Linux("Blood music", false), librespot.Journal.Quiet } {
     let s = librespot.Session.open()?               // fails SignedOut before the first sign-in
     defer librespot.Session.close(move s)
     let g = s.song(librespot.Uri.parse(link)?)?     // facts, key, address and the first bytes
@@ -40,10 +40,10 @@ provide { std.sys.Host, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.M
 - **`Song`** needs no session once it is open and may go to another thread. `read` and `seek` never wait. It loads half a
   minute ahead (`read_ahead` changes that) and keeps that, two megabytes behind the reader and the beginning in memory:
   under 4 MB, `held` tells. A jump further back loads again. When it fails for want of the network, its place stays; `session.renew(mut song)` lets it go on.
-- **`Disk`** keeps songs for when the network goes: `Disk.Mac(folder, most)`, or `Disk.None`. Call `song.tend()` now and then; it
+- **`Disk`** keeps songs for when the network goes: `Disk.Linux(folder, most)`, or `Disk.None`. Call `song.tend()` now and then; it
   fetches the rest of the song gently and says when it wants to be called again. The file holds what Spotify sent, still sealed;
   the key stays in memory, so a song from an earlier run still needs the network for that. Every
-  piece of 64 KB has a checksum and is not used when it is not whole. The songs used longest ago make room, macOS may remove
+  piece of 64 KB has a checksum and is not used when it is not whole. The songs used longest ago make room, the system may remove
   any of them, and `Disk.size()` and `Disk.clear()` look at them all. Two programs may share a folder.
 - **A quick start:** `Session.open(config, .Some(uri))` when `uri` is the first song wanted, then `s.song(uri)` at once. It has the
   key on its way as soon as it is signed in, and does not wait for the country and the plan: a plan that is not Premium shows in
@@ -82,18 +82,17 @@ let found = s.find("never gon", 0, 20)?         // songs, albums, artists, playl
 - **`Retry-After`** is kept for each way by itself: up to 5 seconds are waited out, more is an `Error.Busy`.
 - **Changes from elsewhere:** after `listen()`, call `events()` along with `tick()`. While that line is down, playlists given to
   `watch` are looked at every 30 seconds, and every 5 minutes while it is up.
-- **Other devices:** `devices`, `elsewhere`, `tell_device` and `transfer`. `appear(name)` shows this Mac to them; tell what plays
+- **Other devices:** `devices`, `elsewhere`, `tell_device` and `transfer`. `appear(name)` shows this computer to them; tell what plays
   with `plays(..)`, and do what `Event.Told` says.
 - **`graph.blood`** holds the hashes of Spotify's named queries, with their date. When one is refused, search goes to the Web
   API or finds songs only, Made for you looks through the library and the search, and related artists come from the radio.
 
 ## Good to know
 
-- The sign-in lies in the Keychain as "Blood music". macOS ties it to the program that wrote it, by its signature: `spot`
-  and the player are each asked about once ("Always Allow"), new builds from their `build.sh` not again.
+- The sign-in uses Secret Service with a private file fallback.
 - The client session's servers are Spotify's own and may change without notice.
 - Deleting a playlist takes it out of the library, as in Spotify's apps; the playlist itself stays at its address.
-- HTTPS and the Keychain are macOS's own (`mac/mac.m`). The line to the access point is not TLS but Spotify's own protocol:
+- HTTPS uses libcurl. The access point uses a separate protocol with
   Diffie-Hellman, an RSA signature that is checked, and the Shannon cipher.
 
 ## Tests

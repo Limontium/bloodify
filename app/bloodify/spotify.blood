@@ -172,7 +172,7 @@ priv fn turn_away(move e: Errand, deck: std.sync.Channel<ToPlayer>, out: bool) n
     let _ = deck.try_send(.NotOpened { uri, why: if out { "Sign in to Spotify to play this" } else { "No connection to Spotify" }, passing: true })
 }
 
-/// The first sign-in, in the browser. The session it makes is kept in the Keychain and opened again by the thread.
+/// The first sign-in, in the browser. The session it makes is kept in the keyring and opened again by the thread.
 priv fn Desk.sign_in(mut d: Desk, news: std.sync.Channel<News>, browse: str -> (), wake: () -> ()) -> bool needs { librespot.World } {
     let ok = try {
         let b = librespot.BrowserLogin.begin()?
@@ -1108,7 +1108,7 @@ priv fn unescaped(x: str) -> str {
     out
 }
 
-/// Whether no sign-in is kept. A Keychain that says nothing isn't a no.
+/// Whether no sign-in is kept. A Keyring that says nothing isn't a no.
 priv fn nobody() -> bool needs { librespot.Vault } {
     let r = try librespot.signed_in_as()
     r is .Ok(.None)

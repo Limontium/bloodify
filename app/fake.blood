@@ -6,7 +6,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
         let key = std.sys.Env.var("FAKE_KEY") ?? ""
-        provide { sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Web.Local(port), librespot.Vault.Mac("Blood music test", true), librespot.Journal.Stderr(args.contains("-v")) } {
+        provide { sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Web.Local(port), librespot.Vault.Linux("Blood music test", true), librespot.Journal.Stderr(args.contains("-v")) } {
             app.run(args, librespot.Config { access_point_key: key })
         }
     }

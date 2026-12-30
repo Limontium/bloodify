@@ -1,5 +1,4 @@
-/// `bloodify.panel`: Bloodify's window as WebAssembly. The page is its macOS: what `ui.WindowHost` asks, the plugin's `host.ts`
-/// answers. What it knows and wants goes through an engine (`app/engine`) in the words of `app/wire`.
+/// WebAssembly view using the shared wire protocol and a host-provided window.
 Package {
     name: "bloodify.panel"
     caps: []

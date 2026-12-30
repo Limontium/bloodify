@@ -50,7 +50,7 @@ priv fn sign(x: f32, y: f32) -> f32 {
 }
 
 priv fn colour(px: f32, py: f32, shape: Vec<f32>, line: Vec<(f32, f32)>, weight: f32) -> (Ink, f32) {
-    // The plate: Apple's, 824 of 1024 wide, its corners a power of five.
+    // The plate, 824 of 1024 wide, its corners a power of five.
     let u = (px - 0.5) / 0.4023
     let w = (py - 0.5) / 0.4023
     let plate = std.f32.pow(std.f32.pow(u.abs(), 5.0) + std.f32.pow(w.abs(), 5.0), 0.2)

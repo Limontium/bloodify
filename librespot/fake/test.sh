@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs `spot` through the pretended Spotify: every line must say ok. First: setup.sh. `test.sh long` adds two minutes
-# of keeping a line alive. It uses a Keychain entry of its own, "Blood music test", and removes it.
+# of keeping a line alive. It uses a keyring entry of its own, "Blood music test", and removes it.
 W=${W:-$(cd "$(dirname "$0")/../.." && pwd)/out/fake}; cd "$W" || exit 1; W=$PWD; fake=$W/patched/fake/target/debug/fake
 export FAKE_KEY=$(xxd -p patched/fake/n.bin | tr -d '\n') FAKE_OGG=$W/song.ogg; bad=0
 # Ends a command that takes more than $1 seconds.
@@ -209,7 +209,7 @@ asks() { login > /dev/null; echo n | ./spotfake delete Mine > /dev/null; says "a
 try A=1 -- asks
 other() { login > /dev/null; FAKE_OTHER_ACCOUNT=1; says "an app of another account" "another account" bash -c "$(declare -f own_app lim); own_app"; }
 try FAKE_OTHER_ACCOUNT=1 -- other
-devices() { login > /dev/null; lim 30 ./spotfake connect > $t/c 2>&1; for w in "playlist spotify" "^library" "U9 false" "VN true" "told volume 20" "A TV (tv" "told pause" "told seek 5000" "Zr5  2 7" "U8 0 4321" "A Mac (computer, 20%, active, me)"; do grep -q "$w" $t/c || { echo "BAD   devices: no \"$w\""; return 1; }; done
+devices() { login > /dev/null; lim 30 ./spotfake connect > $t/c 2>&1; for w in "playlist spotify" "^library" "U9 false" "VN true" "told volume 20" "A TV (tv" "told pause" "told seek 5000" "Zr5  2 7" "U8 0 4321" "A PC (computer, 20%, active, me)"; do grep -q "$w" $t/c || { echo "BAD   devices: no \"$w\""; return 1; }; done
   grep "a command librespot" $FAKE_LOG && { echo "BAD   a command to a device"; return 1; }
   [ $(grep -c "player/command/from" $FAKE_LOG) = 10 ] && echo "ok    changes elsewhere, devices and their commands" || { echo "BAD   devices: $(grep -c command $FAKE_LOG) commands"; return 1; }; }
 try FAKE_PUSH=1 -- devices

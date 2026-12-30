@@ -1,4 +1,4 @@
-// The speaker on Linux: lock-free ring buffer matching ../mac/speaker.c semantics,
+// The speaker on Linux: lock-free ring buffer,
 // with a PipeWire (libpipewire-0.3) output stream for `sm_speaker_connect`.
 #define _POSIX_C_SOURCE 200809L
 #include "sound_linux.h"

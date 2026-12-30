@@ -336,7 +336,7 @@ priv fn screen_of(mut s: State, name: str) {
         "bright" => s.place = .List("spotify:playlist:p5")
         "settings" => {
             s.place = .Settings
-            s.folders = ["/Users/you/Music"]
+            s.folders = ["/home/you/Music"]
             s.took_ms = 43
         }
         "small" => {

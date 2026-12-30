@@ -1,6 +1,6 @@
 # Bloodify on Linux
 
-The same app as on the Mac, with the parts that belong to the system written anew:
+Linux integration
 
 | | |
 | --- | --- |
@@ -49,11 +49,9 @@ For the menu of your desktop, put `bloodify` on your `PATH` and copy `bloodify.d
 ```
 blood test app/bloodify app/wire
 blood test librespot soloist sound vorbis    # sound needs ffmpeg
-blood test visuals/linux
+blood test visuals --timeout 300
 soloist/fake/test.sh
 ```
-
-`blood test visuals` also picks the tests for Metal, which can't run here.
 
 ## The tray
 
@@ -68,4 +66,4 @@ Where the desktop has a tray (StatusNotifierItem), closing the window puts Blood
 
 - AAC, ALAC and AIFF files don't play, and are left out of the list.
 - Media keys show no cover.
-- Spotify signs its Soloist for the Mac and Windows only. Here nothing but HTTPS says that the download is theirs.
+- Soloist for Linux is downloaded over HTTPS without a separate publisher signature.

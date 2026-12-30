@@ -1,6 +1,4 @@
-// Linux platform implementation of the `bl_*` hooks declared in `app/bloodify/mac/mac.blood`.
-// Mirrors `app/bloodify/mac/bloodify.m` with honest fallbacks for features that depend on macOS
-// or a live desktop environment (Wayland/X11, D-Bus MPRIS, Metal/IOSurface).
+// Linux implementation of the bl_* hooks declared in desktop.blood.
 #define _GNU_SOURCE
 
 #include <ctype.h>
@@ -69,7 +67,7 @@ typedef struct {
     double value;
 } Said;
 
-// Beside the numbers in `mac.blood`: these three are for the window itself.
+// Beside the numbers in `desktop.blood`: these three are for the window itself.
 #define TRAY_TOGGLE 44
 #define TRAY_SHOW 45
 #define TRAY_QUIT 46
@@ -431,17 +429,6 @@ void bl_busy(int32_t on) { (void)on; }
 // On Linux, MPRIS2 `PropertiesChanged` is emitted from `bl_now`.
 void bl_playing(void) {}
 
-void bl_line(int32_t what, double at, double total, double wake, double zoom, const uint8_t *font, uint64_t n) {
-    (void)what; (void)at; (void)total; (void)wake; (void)zoom; (void)font; (void)n;
-}
-
-// -1.0 keeps the bottom transport bar visible on Linux.
-double bl_test_up = -1.0;
-double bl_pointer_up(void) {
-    if (bl_testing) return bl_test_up;
-    return -1.0;
-}
-
 // ---- clipboard & Soloist key watching
 
 void bl_copy(const uint8_t *s, uint64_t n) {
@@ -488,7 +475,7 @@ static bool is_spak_char(unsigned char c) {
            c == '_' || c == '.' || c == '~' || c == '+' || c == '/' || c == '=' || c == '-';
 }
 
-// Matches `^spak_[A-Za-z0-9_.~+/=-]{12,400}$` from `bloodify.m`.
+// Matches `^spak_[A-Za-z0-9_.~+/=-]{12,400}$`.
 static bool is_valid_spak(const char *s, size_t len) {
     if (len < 5 + 12 || len > 5 + 400) return false;
     if (memcmp(s, "spak_", 5) != 0) return false;
@@ -1302,10 +1289,9 @@ extern void vl_sheet_free(uint64_t t);
 
 void bl_texture_free(uint64_t t) { vl_sheet_free(t); }
 
-// The second half is for Metal's other view of the same pictures.
 int32_t bl_textures(uint64_t w, uint64_t h, uint64_t *out, uint64_t n) {
     for (uint64_t i = 0; i < n; i++) out[i] = 0;
-    for (uint64_t i = 0; i < n / 2; i++) {
+    for (uint64_t i = 0; i < n; i++) {
         out[i] = vl_sheet_new(w, h);
         if (out[i]) continue;
         while (i--) { vl_sheet_free(out[i]); out[i] = 0; }
@@ -1344,7 +1330,7 @@ void bl_step(const uint8_t *s, uint64_t n) {
     while (start < end && (s[start] == '+' || s[start] == ' ')) start++;
     while (end > start && (s[end - 1] == '+' || s[end - 1] == ' ')) end--;
 
-    // Strip leading "<n> ms: " prefix when present, matching `bloodify.m`.
+    // Strip leading "<n> ms: " prefix when present.
     for (uint64_t i = start; i + 5 <= end; i++) {
         if (memcmp(s + i, " ms: ", 5) == 0) {
             start = i + 5;

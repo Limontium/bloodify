@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [linux]
+    branches: [main, linux]
   pull_request:
     branches: [main, linux]
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
         run: app/bloodify/build-linux.sh
       - name: Pack
         run: |
-          version=$(sed -n 's/.*version=\([0-9.]*\).*/\1/p' app/bloodify/build.sh | head -1)
+          version=$(cat VERSION)
           name=Bloodify-$version-linux-x86_64.tar.gz
           mkdir -p out/release
           tar -czf "out/release/$name" -C out bloodify-linux
@@ -63,7 +63,7 @@ jobs:
       # Drawn by the processor: there is no GPU here.
       - name: Tests of the visuals
         if: ${{ !cancelled() }}
-        run: source env-linux.sh; blood test visuals/linux --timeout 300
+        run: source env-linux.sh; blood test visuals --timeout 300
       - name: Every scene with the pretended Soloist
         if: ${{ !cancelled() }}
         run: bash soloist/fake/test.sh

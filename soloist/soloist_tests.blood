@@ -1,7 +1,7 @@
 namespace soloist
 
 test "the last day of a build" {
-    assert last_day("soloist 2.1.1.16 build 1798221707 (20261225) (gf827bc67b2) (macos/aarch64)") == .Some(20812 + 90)
+    assert last_day("soloist 2.1.1.16 build 1798221707 (20261225) (gf827bc67b2) (linux/x86_64)") == .Some(20812 + 90)
     assert last_day("soloist 2.1.1.16 build") == .None
     assert last_day("soloist build soon") == .None
     assert last_day("") == .None

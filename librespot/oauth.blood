@@ -1,4 +1,4 @@
-/// Signing in on Spotify's own page: OAuth with PKCE, and a page on this Mac that the browser returns to.
+/// Signing in on Spotify's own page: OAuth with PKCE, and a page on this computer that the browser returns to.
 namespace librespot
 
 /// A sign-in under way. Show `url` in the browser, then `wait`.

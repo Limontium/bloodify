@@ -60,7 +60,7 @@ priv fn left(b: Bench, i: u64) -> i64 { std.f32.round(b.heard[i * 2] * 32768.0).
 priv fn right(b: Bench, i: u64) -> i64 { std.f32.round(b.heard[i * 2 + 1] * 32768.0).to_i64() }
 
 test "one song goes into the next without a frame between them or lost" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("a.wav", 40_000, 0, 100)?
         counting("b.wav", 40_000, 0, 200)?
         let b = bench()
@@ -86,7 +86,7 @@ test "one song goes into the next without a frame between them or lost" {
 }
 
 test "seeking lands on the frame, pausing holds it, the ring has what is heard" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("c.wav", 400_000, 0, 100)?
         let b = bench()
         b.say(.Volume(1.0))
@@ -118,7 +118,7 @@ test "seeking lands on the frame, pausing holds it, the ring has what is heard" 
 }
 
 test "a file that is gone is told, and the next order still plays" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("d.wav", 20_000, 0, 100)?
         let b = bench()
         b.say(.Play { ticket: 1, uri: "file:$T/none.wav", from_ms: 0, paused: false })
@@ -133,7 +133,7 @@ test "a file that is gone is told, and the next order still plays" {
 }
 
 test "a song made ready ahead waits without a sound, and plays from its place in the first moment" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("p.wav", 44_100, 0, 7)?
         let b = bench()
         b.say(.Volume(1.0))
@@ -162,7 +162,7 @@ test "a song made ready ahead waits without a sound, and plays from its place in
 }
 
 test "whoever skips fast asks Spotify only for the song they stop at, and the one after it" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         let b = bench()
         // The first is asked for at once.
         b.say(.Play { ticket: 1, uri: "spotify:track:s1", from_ms: 0, paused: false })
@@ -184,7 +184,7 @@ test "whoever skips fast asks Spotify only for the song they stop at, and the on
 }
 
 test "a place chosen when the next song is written ahead already is one in the song that is heard" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("e.wav", 40_000, 0, 100)?
         counting("f.wav", 40_000, 0, 200)?
         // Another song behind it, or the same once more.
@@ -213,7 +213,7 @@ test "a place chosen when the next song is written ahead already is one in the s
 }
 
 test "a next song that comes when the one before is written to its end is not taken for its end" {
-    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+    provide { std.sys.Host, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Disk.None, librespot.Journal.Quiet } {
         counting("g.wav", 40_000, 0, 100)?
         counting("h.wav", 80_000, 0, 200)?
         let b = bench()

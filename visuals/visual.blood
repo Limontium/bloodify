@@ -1,7 +1,7 @@
 namespace visuals
 
 // A visual is one WGSL file with `fn shade(uv, px) -> vec4f` and its sliders in `struct Params`. Blood's `shader` package reads
-// it and writes the Metal version; here it also gets to hear: `sound.NAME`, `spectrum(x)`, `wave(x)`, `waves(x)`,
+// it; here it also gets to hear: `sound.NAME`, `spectrum(x)`, `wave(x)`, `waves(x)`,
 // `past(x, seconds)`, and its own last picture: `last(uv)`, and `glow(uv, size)`, the same blurred.
 
 /// What is wrong with a visual, where (a line of its file, 0 for all of it), and what to do.
@@ -14,7 +14,6 @@ pub struct Problem {
 pub struct Visual {
     priv shader: shader.Shader
     priv wgsl: str
-    priv msl: str
     priv sounds: Vec<u64>
     priv blurs: bool
     priv keeps: bool
@@ -76,64 +75,6 @@ fn vis_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 "
 
-priv const MSL_TRUE: [str; 6] = [
-    "return _f.last.sample(vis_smooth, v0, level(0.0f));",
-    "return vis_glow(_f, v0, v1);",
-    "float i = clamp(v0, 0.0f, 1.0f) * 127.0f; uint a = uint(i); return mix(vis_float(_f, a), vis_float(_f, min(a + 1u, 127u)), fract(i));",
-    "float2 w = vis_waves(_f, v0); return (w.x + w.y) * 0.5f;",
-    "return vis_waves(_f, v0);",
-    "return vis_past(_f, v0, v1);",
-]
-
-priv const MSL_FRAME: str = "  float past;
-  texture2d<float> last;
-  constant float4 *heard;
-};
-constexpr sampler vis_smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
-static inline float vis_float(constant Frame &f, uint i) { return f.heard[i >> 2u][i & 3u]; }
-static inline float2 vis_waves(constant Frame &f, float x) {
-  float i = clamp(x, 0.0f, 1.0f) * 255.0f; uint a = uint(i); uint b = min(a + 1u, 255u);
-  return mix(float2(vis_float(f, 128u + a * 2u), vis_float(f, 129u + a * 2u)), float2(vis_float(f, 128u + b * 2u), vis_float(f, 129u + b * 2u)), fract(i));
-}
-static inline float vis_past(constant Frame &f, float x, float seconds) {
-  float i = clamp(x, 0.0f, 1.0f) * 63.0f;
-  float r = clamp(seconds * 43.06640625f - f.past, 0.0f, 126.0f);
-  uint a = uint(i); uint b = min(a + 1u, 63u); uint t = 640u + uint(r) * 64u; uint u = t + 64u;
-  return mix(mix(vis_float(f, t + a), vis_float(f, t + b), fract(i)), mix(vis_float(f, u + a), vis_float(f, u + b), fract(i)), fract(r));
-}
-static inline float4 vis_glow(constant Frame &f, float2 uv, float size) {
-  float2 full = float2(f.last.get_width(), f.last.get_height());
-  float lod = clamp(log2(max(size * min(full.x, full.y), 1.0f)), 0.0f, float(f.last.get_num_mip_levels() - 1u));
-  float2 s = exp2(lod) / full * 0.53f;
-  float2 t = float2(s.x, -s.y);
-  return (f.last.sample(vis_smooth, uv + s, level(lod)) + f.last.sample(vis_smooth, uv - s, level(lod))
-    + f.last.sample(vis_smooth, uv + t, level(lod)) + f.last.sample(vis_smooth, uv - t, level(lod))) * 0.25f;
-}
-"
-
-/// How a picture reaches the screen, in Metal: 8 bits a colour, with noise under one step so that no bands show.
-pub const SHOW_MSL: str = "#include <metal_stdlib>
-using namespace metal;
-vertex float4 show_vs(uint i [[vertex_id]]) {
-  float2 p = float2(float((i << 1u) & 2u), float(i & 2u));
-  return float4(p * 2.0f - 1.0f, 0.0f, 1.0f);
-}
-static float show_noise(uint2 p, uint n) {
-  uint h = p.x * 1597334677u ^ p.y * 3812015801u ^ n * 2798796415u;
-  h = (h ^ (h >> 16u)) * 1664525u + 1013904223u; h ^= h >> 15u; h *= 2246822519u; h ^= h >> 13u;
-  return float(h >> 8u) / 16777216.0f;
-}
-fragment float4 show_fs(float4 pos [[position]], texture2d<float> picture [[texture(0)]], constant uint &count [[buffer(0)]]) {
-  constexpr sampler s(filter::linear);
-  float2 size = float2(picture.get_width(), picture.get_height());
-  float3 c = clamp(picture.sample(s, pos.xy / size).rgb, 0.0f, 1.0f);
-  uint2 p = uint2(pos.xy);
-  float3 n = float3(show_noise(p, count * 3u), show_noise(p, count * 3u + 1u), show_noise(p, count * 3u + 2u));
-  return float4(c + (n - 0.5f) / 255.0f, 1.0f);
-}
-"
-
-/// The same for WebGPU.
 pub const SHOW_WGSL: str = "@group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var smooth_: sampler;
 @group(0) @binding(2) var<uniform> count: vec4u;
@@ -164,7 +105,9 @@ pub fn Visual.read(source: str) -> Visual fails { Problem } {
         p => fail p
     }
     let made = try { shader.load_source("visual", text)? } catch { e => fail explain(e, source) }
-    let msl = try { made.msl()? } catch { e => fail explain(e, source) }
+    // Blood 0.0.23 only reports mixed scalar types during this compiler pass.
+    // Discard the translation. WebGPU consumes the validated WGSL.
+    let _ = try { made.msl()? } catch { e => fail explain(e, source) }
     heavy(made.wgsl())?
     let sounds: Vec<u64> = []
     for name in SIGNALS {
@@ -174,12 +117,9 @@ pub fn Visual.read(source: str) -> Visual fails { Problem } {
     let wgsl: str = made.wgsl().to_owned()
     for i in 0..OURS.len() {
         wgsl = put_true(wgsl, 70001 + i, WGSL_TRUE[i])
-        msl = put_true(msl, 70001 + i, MSL_TRUE[i])
     }
     wgsl.push(WGSL_AFTER)
-    msl = msl.replace("  float pad0;\n};\nstatic_assert(sizeof(Frame) == 32, \"\");\n", MSL_FRAME)
-    msl.push(msl_entry(msl))
-    Visual { shader: move made, wgsl, msl, sounds, blurs: source.contains("glow("), keeps: source.contains("glow(") || source.contains("last("), crisp: source.contains("// @crisp") }
+    Visual { shader: move made, wgsl, sounds, blurs: source.contains("glow("), keeps: source.contains("glow(") || source.contains("last("), crisp: source.contains("// @crisp") }
 }
 
 /// The most work one pixel may ask for, loops counted once: words of the program that run, by a rough count. Loops are
@@ -266,13 +206,6 @@ priv fn put_true(s: str, number: u64, body: str) -> str {
         } else { out.push(line) }
     }
     out
-}
-
-/// A second way in beside the package's own: it keeps what is brighter than white, for the next picture.
-priv fn msl_entry(msl: str) -> str {
-    let from = msl.find("fragment float4 shader_fs(") ?? 0
-    let to = msl.find("fragment float4 shader_fs_pm(") ?? msl.len()
-    msl[from..to].clone().replace("shader_fs(", "vis_fs(").replace("return clamp(", "float4 c = float4(").replace(", float4(0.0f), float4(1.0f));", ");\n  return float4(fmin(fmax(c.rgb, 0.0f), 60.0f), fmin(fmax(c.a, -1000.0f), 1000.0f));")
 }
 
 priv fn among(names: [str], name: str) -> bool {
@@ -370,8 +303,6 @@ pub fn Visual.about(v: Visual) -> str { v.shader.schema().meta.about.clone() }
 /// 4 a smooth sampler.
 pub fn Visual.wgsl(v: Visual) -> view str from { v } { v.wgsl }
 
-/// The same for Metal: `shader_vs`, `vis_fs`; buffers 0 (`pack_frame`, then the last picture and what the ear packs) and 1.
-pub fn Visual.msl(v: Visual) -> view str from { v } { v.msl }
 
 /// Its sliders, colours and switches, without the signals.
 pub fn Visual.sliders(v: Visual) -> Vec<shader.Param> {

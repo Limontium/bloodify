@@ -162,25 +162,25 @@ pub fn Deck.new(silent: bool) -> Deck {
     }
 }
 
-priv fn Reel.close(move r: Reel) needs { sound.Mac, librespot.Web, librespot.Disk } {
+priv fn Reel.close(move r: Reel) needs { sound.Linux, librespot.Web, librespot.Disk } {
     let Reel { song, file, .. } = move r
     for g in mut song { g.close() }
     if move file is .Some(f) { sound.File.close(move f) }
 }
 
-pub fn Deck.close(move d: Deck) needs { sound.Mac, librespot.Web, librespot.Disk } {
+pub fn Deck.close(move d: Deck) needs { sound.Linux, librespot.Web, librespot.Disk } {
     let Deck { speaker, reel, parked, .. } = move d
     if move speaker is .Some(s) { sound.Speaker.close(move s) }
     if move reel is .Some(r) { Reel.close(move r) }
     for p in mut parked { p.song.close() }
 }
 
-priv fn Reel.put_file(mut r: Reel, move f: sound.File) needs { sound.Mac } {
+priv fn Reel.put_file(mut r: Reel, move f: sound.File) needs { sound.Linux } {
     let old = std.mem.replace(mut r.file, .Some(move f))
     if move old is .Some(x) { sound.File.close(move x) }
 }
 
-priv fn Deck.put_reel(mut d: Deck, move r: Reel) needs { sound.Mac, librespot.Web, librespot.Disk } {
+priv fn Deck.put_reel(mut d: Deck, move r: Reel) needs { sound.Linux, librespot.Web, librespot.Disk } {
     let old = std.mem.replace(mut d.reel, .Some(move r))
     if move old is .Some(x) { Reel.close(move x) }
 }
@@ -188,15 +188,15 @@ priv fn Deck.put_reel(mut d: Deck, move r: Reel) needs { sound.Mac, librespot.We
 const SPEAKER_MOST: u64 = 10_000_000_000
 
 /// The world of the player's thread.
-pub bundle DeckWorld = { sound.Mac, librespot.Web, librespot.Disk, librespot.Journal, std.sys.Clock }
+pub bundle DeckWorld = { sound.Linux, librespot.Web, librespot.Disk, librespot.Journal, std.sys.Clock }
 
-priv fn Deck.drop_reel(mut d: Deck) needs { sound.Mac, librespot.Web, librespot.Disk } {
+priv fn Deck.drop_reel(mut d: Deck) needs { sound.Linux, librespot.Web, librespot.Disk } {
     let old = std.mem.replace(mut d.reel, .None)
     if move old is .Some(r) { Reel.close(move r) }
 }
 
 /// Silence, and nothing left of what was written.
-priv fn Deck.hush(mut d: Deck, ring: std.sync.Mutex<Ring>) needs { sound.Mac } {
+priv fn Deck.hush(mut d: Deck, ring: std.sync.Mutex<Ring>) needs { sound.Linux } {
     if d.speaker is .Some(s) {
         s.pause()
         s.flush()
@@ -626,7 +626,7 @@ priv fn Deck.follow(mut d: Deck, move old: Reel, told: std.sync.Channel<Told>) -
 }
 
 /// The place of the song that is heard, in ms.
-pub fn Deck.place(d: Deck) -> u64 needs { sound.Mac } {
+pub fn Deck.place(d: Deck) -> u64 needs { sound.Linux } {
     let heard = if d.speaker is .Some(s) { s.heard() } else { 0 }
     (d.base + (if heard > d.began { heard - d.began } else { 0 })) * 10 / 441
 }
@@ -667,7 +667,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
         librespot.Journal.note("+ the speaker does not start")
         d.playing = false
         d.opening = 0
-        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: on_pc("The Mac's sound output doesn't start"), passing: true, refused: .No })
+        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: "The PC's sound output doesn't start", passing: true, refused: .No })
     }
     if d.opening > 0 && heard > 0 {
         let by = std.sys.Clock.now() - heard * 1_000_000 / 441 * 10
@@ -676,7 +676,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
     }
     if (gone || error != 0) && d.playing && d.started {
         d.playing = false
-        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: on_pc("The Mac has no speaker to play on (error $error)"), passing: true, refused: .No } })
+        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: "The PC has no speaker to play on (error $error)", passing: true, refused: .No } })
     }
     if d.follows.clone() is .Some((at, ticket, _)) && heard >= at {
         d.follows = .None
@@ -714,7 +714,7 @@ priv fn Deck.rest(d: Deck) -> u64 {
 }
 
 /// Without a device: takes the samples that would have sounded by now, and keeps the last of them.
-pub fn Deck.pull(mut d: Deck, frames: u64) needs { sound.Mac } {
+pub fn Deck.pull(mut d: Deck, frames: u64) needs { sound.Linux } {
     if d.speaker is .Some(s) {
         let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
         s.pull(mut out, 0)
@@ -762,6 +762,6 @@ pub fn say_error(e: librespot.Error) -> str {
         .KeyRefused => "Spotify wouldn't open this song just now. Try again in a few minutes"
         .Changed { what } => "$what was changed elsewhere meanwhile"
         .NotFound { what } => "Spotify doesn't have $what"
-        _ => on_pc(e.message())
+        _ => e.message()
     }
 }
