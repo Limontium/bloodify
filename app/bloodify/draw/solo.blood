@@ -114,6 +114,51 @@ priv fn State.solo_ready(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.play.song is .Some(_) && !s.play.on && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
 }
 
+/// Keep the native context when the queue is in Spotify order. A custom
+/// order is sent as an explicit list. Never send local paths to Spotify.
+fn State.connect_row(s: State, uri: str, ms: u64) -> Option<soloist.Row> {
+    let q = s.queue
+    let .Some(e) = q.now else { return .None }
+    if !uri.starts_with("spotify:track:") || s.lib.songs.get(e.song).uri != uri || !(q.repeat is .Off) { return .None }
+    let list = if q.from == LIKED { librespot.LIKED_SONGS.clone() } else { q.from.clone() }
+    let native = list.starts_with("spotify:playlist:") || list.starts_with("spotify:album:") || q.from == LIKED
+    if native && !q.shuffle && !e.mine && q.mine.is_empty() && e.place < q.context.len() && q.context[e.place] == e.song && s.lib.list(q.from) is .Some(l) {
+        // prepare() can remove unavailable tracks from the head of rest.
+        // Match row positions too, so intentional removals and reordering survive.
+        let ordered = q.context.len() == l.rows.len()
+        let next = 0u64
+        if ordered {
+            for i in 0..q.context.len() {
+                let id = q.context[i]
+                if l.rows[i].song != id || (i < e.place && id == e.song) { ordered = false; break }
+                if i <= e.place { continue }
+                if next < q.rest.len() && q.rest[next].place == i && q.rest[next].song == id {
+                    next += 1
+                } else if s.lib.songs.get(id).blocked.is_empty() { ordered = false; break }
+            }
+        }
+        if next != q.rest.len() { ordered = false }
+        if ordered {
+            let songs: Vec<str> = []
+            for id in q.context {
+                let u = s.lib.songs.get(id).uri
+                if !u.starts_with("spotify:track:") { return .None }
+                songs.push(u.clone())
+            }
+            return .Some(soloist.Row { list, songs, index: e.place, at_ms: ms })
+        }
+    }
+    let songs: Vec<str> = [uri.clone()]
+    for rows in [q.mine.view_of(), q.rest.view_of()] {
+        for entry in rows {
+            let song = s.lib.songs.get(entry.song)
+            if !song.uri.starts_with("spotify:track:") { return .None }
+            if song.blocked.is_empty() && songs.len() < 500 { songs.push(song.uri.clone()) }
+        }
+    }
+    .Some(soloist.Row { songs, at_ms: ms })
+}
+
 /// Of the orders those that are Soloist's: Spotify's songs while it is in use. Files of this computer stay with the player here.
 pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: u64) {
     for o in move std.mem.replace(mut s.solo_asks, []) { let _ = to_solo.try_send(o) }
@@ -147,7 +192,9 @@ pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: 
     s.orders = mine
     for o in move theirs {
         nth += 1
-        let _ = to_solo.try_send(.Player(.Order { o, nth }))
+        if o is .Play { ticket, uri, from_ms, paused } && ticket == s.playing && !paused && s.connect_row(uri, from_ms) is .Some(row) {
+            let _ = to_solo.try_send(.StartRow { ticket, row, nth })
+        } else { let _ = to_solo.try_send(.Player(.Order { o, nth })) }
     }
 }
 
@@ -216,4 +263,48 @@ fn draw_solo_row(mut v: ui.View<Msg>, s: State) {
         }
         if !s.solo.done { pill(mut v, "b", if s.solo.begun { "Go on" } else { "Set it up" }, "", false, .SoloOpen) } else { pill(mut v, "b", if s.solo.on { "Use Yummysic's" } else { "Use it" }, "", false, .SoloUse(!s.solo.on)) }
     }
+}
+
+test "starting a Spotify playlist in Yummysic sends its context and selected row to Soloist" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.queue = Queue {}
+    s.solo.on = true
+    let list = "spotify:playlist:p0"
+    on(mut s, .Go(.List(list.clone())), mut cmds)
+    on(mut s, .Open(.Row(3)), mut cmds)
+    let target = s.lib.songs.get(s.queue.context[3]).uri.clone()
+    let solo: std.sync.Channel<ToSolo> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move solo)
+    let nth: u64 = 0
+    s.for_solo(solo, mut nth)
+    let found = false
+    while std.Result.ok(solo.try_recv()) is .Some(m) {
+        if m is .StartRow { ticket, row, .. } {
+            assert ticket == s.playing && row.list == list && row.index == 3 && row.song() == target
+            assert row.songs.len() == s.queue.context.len()
+            found = true
+        }
+        assert !(m is .Player(.Order { o: .Play { .. }, .. }))
+    }
+    assert found
+    s.told(.SharedQueue(s.playing), mut cmds)
+    assert s.solo.remote_queue && s.ready is .None
+    on(mut s, .Next, mut cmds)
+    assert s.solo_asks[0] is .Navigate { forward: true, .. }
+}
+
+test "custom Spotify order preserves manual queue and never sends local paths" {
+    let s = pretend_state()
+    s.queue = Queue {}
+    s.queue.start("search", "", [0, 1, 2], .Some(1))
+    s.queue.add([3, 3])
+    let uri = s.lib.songs.get(1).uri.clone()
+    let row = s.connect_row(uri, 1250) ?? soloist.Row { songs: [] }
+    assert row.list.is_empty() && row.index == 0 && row.at_ms == 1250
+    assert row.songs.len() == 4 && row.song() == uri
+    assert row.songs[1] == s.lib.songs.get(3).uri && row.songs[2] == row.songs[1] && row.songs[3] == s.lib.songs.get(2).uri
+    let file = s.lib.songs.put(Song { uri: "file:local" })
+    s.queue.add([file])
+    assert s.connect_row(uri, 0) is .None
 }

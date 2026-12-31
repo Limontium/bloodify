@@ -21,6 +21,10 @@ pub fn Soloist.expect(mut s: Soloist, row: Row) needs { World } {
     s.wait = .Some(Wait { row: row.clone(), was: s.now.uri.clone(), until: std.sys.Clock.now() + PATIENCE_S * SECOND })
 }
 
+/// A replacement selection invalidates a pending Connect fallback.
+pub fn Soloist.cancel_row(mut s: Soloist) { s.wait = .None }
+pub fn Soloist.waiting_row(s: Soloist) -> bool { s.wait is .Some(_) }
+
 /// Tells Soloist, by our session, to play from there. `device` is `Soloist.device`. When it fails: `Soloist.missed`. The
 /// session must listen for changes, or Spotify does not know who speaks.
 pub fn play_from(mut session: librespot.Session, device: str, row: Row) needs { librespot.World } fails { librespot.Error } {

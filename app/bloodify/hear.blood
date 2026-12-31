@@ -93,7 +93,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.lib.more(uri, new)
             if uri == LIKED { s.liked_fresh() }
             // What plays from this list goes on into its new rows.
-            if s.queue.from == uri { s.queue.lengthen([r.song for r in new]) }
+            if !s.solo.remote_queue && s.queue.from == uri { s.queue.lengthen([r.song for r in new]) }
             s.list_here(uri, mut cmds)
         }
         .Shelf { of, shelf } => s.lib.shelved(of, shelf)
@@ -268,6 +268,10 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
             s.play.trouble = ""
             s.halt = .None
         }
+        .SharedQueue(ticket) => if ticket == s.playing && s.solo.now {
+            s.solo.remote_queue = true
+            s.ready = .None
+        }
         .RemoteSong { ticket, song, on, at_ms } => if s.solo.now && ticket == s.playing && ticket != 0 {
             let id = s.lib.songs.remote_song(song)
             s.solo.remote_queue = true
@@ -289,7 +293,8 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 let song = s.lib.songs.get(id)
                 if missing.len() < 50 && (song.name.is_empty() || song.cover.is_empty()) && !missing.contains(item.uri) { missing.push(item.uri.clone()) }
             }
-            if s.queue.context != ids {
+            if s.queue.context != ids || !s.queue.mine.is_empty() || s.queue.rest.len() != ids.len() {
+                s.queue.mine = []
                 s.queue.context = []
                 s.queue.rest = []
                 s.queue.lengthen(ids)

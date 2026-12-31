@@ -4,6 +4,8 @@ namespace bloodify
 
 pub enum ToSolo {
     Player(ToPlayer)
+    StartRow { ticket: u64, row: soloist.Row, nth: u64 }
+    RowFailed { ticket: u64, plain: bool }
     Navigate { ticket: u64, forward: bool }
     LocalQueue(u64)
     /// The person has agreed: what is missing is fetched from Spotify.
@@ -39,6 +41,8 @@ priv linear struct Solo {
     real: str = ""
     duration: u64 = 0
     remote: bool = false
+    row: Option<soloist.Row> = .None
+    submitted: bool = false
     from_ms: u64 = 0
     asked: u64 = 0
     begun: bool = false
@@ -148,12 +152,15 @@ priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
     p.asked = std.sys.Clock.now()
     p.before = p.s.now().uri
     if p.s.state() is .Off { p.s.start() }
-    p.s.play(p.uri)
+    if p.row is .Some(_) { p.s.wake() } else { p.s.play(p.uri) }
 }
 
-priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
+priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs { SoloWorld } {
     match o {
         .Play { ticket, uri, from_ms, paused } => {
+            p.s.cancel_row()
+            p.row = row.clone()
+            p.submitted = false
             p.remote = false
             p.ticket = ticket
             p.uri = uri.clone()
@@ -172,7 +179,7 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
             p.from_ms = p.place()
             p.on = false
             if p.speaker is .Some(x) { x.pause() }
-            p.s.pause()
+            if p.row is .None { p.s.pause() }
         }
         .Resume => {
             p.on = true
@@ -187,6 +194,9 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
         }
         .Eq(c) => p.eq.set_curve(c)
         .Stop => {
+            p.s.cancel_row()
+            p.row = .None
+            p.submitted = false
             p.remote = false
             p.on = false
             p.ticket = 0
@@ -202,12 +212,21 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
 priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>) needs { SoloWorld } {
     if p.uri.is_empty() || !(p.s.state() is .Ready { .. }) { return }
     if !p.begun {
+        if p.row is .Some(_) && (!p.submitted || p.s.waiting_row()) { return }
         if !(n.status is .Playing) || (n.uri != p.uri && n.uri == p.before) { return }
         p.begun = true
         p.real = n.uri.clone()
         p.duration = n.ms
+        if p.row is .Some(r) {
+            if p.from_ms != r.at_ms { p.seek(p.from_ms) }
+            p.row = .None
+            p.submitted = false
+            p.remote = true
+            p.next = .None
+            p.stale = []
+            let _ = told.try_send(.SharedQueue(p.ticket))
+        } else if p.from_ms > 0 { p.seek(p.from_ms) }
         if p.remote { p.s.ask_queue() }
-        if p.from_ms > 0 { p.seek(p.from_ms) }
         if !p.on { p.s.pause() }
         let _ = told.try_send(.Started { ticket: p.ticket, ms: (std.sys.Clock.now() - p.asked) / 1_000_000 })
         return
@@ -365,20 +384,34 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
                     _ => {}
                 }
             }
-            .Now(n) => p.heard_of(n, told)
+            // During a row start, process any fallback events in this batch
+            // before deciding that the observed track belongs to the new list.
+            .Now(n) => if p.row is .None { p.heard_of(n, told) }
+            .Refused(_) if p.row is .Some(_) && !p.s.waiting_row() => {
+                // Soloist.missed has already started the single-track fallback.
+                p.row = .None
+                p.submitted = false
+            }
             .Refused(why) => if !p.begun && !p.uri.is_empty() && p.on { let _ = told.try_send(.Failed { ticket: p.ticket, why: why.clone(), passing: true, refused: .No }) }
             .Queue(q) => {
                 upcoming = .Some(q.clone())
                 // Kept until ours begins: Soloist tells of the queue and of the song one after the other, in no sure order.
                 for uri in ahead(p.queued, q) { if !p.stale.contains(uri) { p.stale.push(uri.clone()) } }
             }
-            .Missed(_) => {}
+            .Missed(r) => if p.row is .Some(_) && r.song() == p.uri {
+                p.row = .Some(r.clone())
+                p.submitted = false
+            }
         }
+    }
+    if p.submitted && p.row is .Some(_) && !p.s.waiting_row() {
+        let n = p.s.now()
+        p.heard_of(n, told)
     }
     // talk() emits queue events before its final Now. Associate the last
     // snapshot with that song only after processing the entire batch.
     if p.remote && p.begun && upcoming is .Some(q) {
-        let _ = told.try_send(.RemoteQueue { ticket: p.ticket, uri: p.real.clone(), upcoming: q.clone() })
+        let _ = told.try_send(.RemoteQueue { ticket: p.ticket, uri: p.uri.clone(), upcoming: q.clone() })
         new = true
     }
     if !p.passed.is_empty() && std.sys.Clock.now() - p.passed_at > PASSING {
@@ -456,7 +489,7 @@ priv fn Solo.end(move p: Solo) needs { SoloWorld } {
 }
 
 /// The thread. `silent` never touches the system's sound.
-pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToSolo>, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { SoloWorld } {
+pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToSolo>, library: std.sync.Channel<ToLibrary>, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { SoloWorld } {
     let p = Solo { s: soloist.Soloist.new(config.clone()), check: .None, tap: .None, speaker: .None, eq: sound.Eq.new(), hears: .Unknown, block: [], next: .None, stale: [], sought: .None }
     defer Solo.end(move p)
     loop {
@@ -494,6 +527,13 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                     p.s.forget()
                     p.hears = .Unknown
                 }
+                .StartRow { ticket, row, nth } => {
+                    p.nth = nth
+                    p.obey(.Play { ticket, uri: row.song(), from_ms: row.at_ms, paused: false }, .Some(row))
+                }
+                .RowFailed { ticket, plain } => if p.ticket == ticket && p.submitted && p.row is .Some(r) && r.list.is_empty() == plain {
+                    p.s.missed("Connect request failed")
+                }
                 .Navigate { ticket, forward } => if p.remote && p.ticket == ticket {
                     if forward { p.s.next() } else { p.s.previous() }
                 }
@@ -506,6 +546,14 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
             got = std.Result.ok(inbox.try_recv())
         }
         let new = p.look(news, told, ring)
+        if !p.submitted && p.row is .Some(row) && p.s.state() is .Ready { .. } {
+            let device = p.s.device()
+            p.s.expect(row)
+            p.submitted = true
+            if device.is_empty() || library.try_send(.PlayRow { ticket: p.ticket, device, row: row.clone(), until: std.sys.Clock.now() + 4_000_000_000 }) is .Err(_) {
+                p.s.missed("No Connect session")
+            }
+        }
         let heard = if p.speaker is .Some(x) { x.heard() } else { 0 }
         let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true }
         now.with { mut x => if x.solo { x = n } }

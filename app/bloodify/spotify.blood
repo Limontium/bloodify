@@ -4,6 +4,7 @@ namespace bloodify
 
 pub enum ToLibrary {
     Ask(Ask)
+    PlayRow { ticket: u64, device: str, row: soloist.Row, until: u64 }
     Errand(Errand)
     /// The window has let go of these lists, and of the songs with these addresses.
     Forget { lists: Vec<str>, songs: Vec<str> }
@@ -90,7 +91,7 @@ pub bundle LibraryWorld = { librespot.World, std.sys.Clock }
 
 
 /// The thread.
-pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<News>, deck: std.sync.Channel<ToPlayer>, browse: str -> (), wake: () -> ()) needs { librespot.World } {
+pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<News>, deck: std.sync.Channel<ToPlayer>, solo: std.sync.Channel<ToSolo>, browse: str -> (), wake: () -> ()) needs { librespot.World } {
     let d = Desk { config }
     // Its key is asked for with the sign-in: the song that is to play at once.
     let song: Option<librespot.Uri> = if first.is_empty() || first.starts_with("file:") { .None } else { (try librespot.Uri.parse(first)).ok() }
@@ -111,7 +112,7 @@ pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Cha
         if move got is .Some(s) {
             wait = 2
             song = .None
-            after = d.serve(mut s, inbox, news, deck, wake)
+            after = d.serve(mut s, inbox, news, deck, solo, wake)
             librespot.Session.close(move s)
             if after is .SignedOut {
                 librespot.sign_out() ?? {}
@@ -190,7 +191,7 @@ priv fn Desk.sign_in(mut d: Desk, news: std.sync.Channel<News>, browse: str -> (
 }
 
 /// Works for the window and the player until it is over.
-priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<News>, deck: std.sync.Channel<ToPlayer>, wake: () -> ()) -> After needs { librespot.World } {
+priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<News>, deck: std.sync.Channel<ToPlayer>, solo: std.sync.Channel<ToSolo>, wake: () -> ()) -> After needs { librespot.World } {
     // The player's songs come before everything: the one from the last time waits to be made ready.
     loop {
         let m = std.Result.ok(inbox.try_recv())
@@ -249,6 +250,15 @@ priv fn Desk.serve(mut d: Desk, mut s: librespot.Session, inbox: std.sync.Channe
             if x is .Ask(.SignOut) { return .SignedOut }
             match move x {
                 .Errand(e) => d.run(mut s, e, deck)
+                .PlayRow { ticket, device, row, until } => {
+                    // A request left in the inbox beyond Soloist's timeout must
+                    // never replace the fallback that is already playing.
+                    if std.sys.Clock.now() < until {
+                        try { soloist.play_from(mut s, device, row)? } catch { _ => {
+                            let _ = solo.try_send(.RowFailed { ticket, plain: row.list.is_empty() })
+                        } }
+                    }
+                }
                 .Ask(a) => d.answer(mut s, a, news)
                 .Forget { lists, songs } => d.forget(lists, songs)
                 .Quit => {}
@@ -377,12 +387,12 @@ priv fn Desk.no_finding(mut d: Desk) needs { librespot.Web } {
 }
 
 /// Of several such questions only the last still matters: the others are of a search or a song that was left.
-fn only_last(x: ToLibrary) -> u64 { match x { .Ask(.Find { .. }) => 1, .Ask(.Words(_)) => 2, .Ask(.Credits(_)) => 3, _ => 0 } }
+fn only_last(x: ToLibrary) -> u64 { match x { .Ask(.Find { .. }) => 1, .Ask(.Words(_)) => 2, .Ask(.Credits(_)) => 3, .PlayRow { .. } => 4, _ => 0 } }
 
 /// What to do next: songs for the player first, then changes and questions in their order.
 priv fn Desk.pick(mut d: Desk) -> Option<ToLibrary> {
     if d.pending.is_empty() { return .None }
-    let seen: [bool; 4] = [false; 4]
+    let seen: [bool; 5] = [false; 5]
     let i = d.pending.len()
     while i > 0 {
         i -= 1
@@ -390,7 +400,7 @@ priv fn Desk.pick(mut d: Desk) -> Option<ToLibrary> {
         if k > 0 && seen[k] { let _ = (try d.pending.remove(i)).ok() ?? return .None } else { seen[k] = true }
     }
     // A search is only begun here, so nothing has to wait for it.
-    let at = d.pending.find_index({ x => x is .Errand(_) || x is .Quit }) ?? (d.pending.find_index({ x => x is .Ask(.Find { .. }) }) ?? 0)
+    let at = d.pending.find_index({ x => x is .Errand(_) || x is .Quit }) ?? (d.pending.find_index({ x => x is .PlayRow { .. } }) ?? (d.pending.find_index({ x => x is .Ask(.Find { .. }) }) ?? 0))
     let x = (try d.pending.remove(at)).ok() ?? return .None
     .Some(x)
 }

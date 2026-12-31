@@ -103,10 +103,10 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         // Asked for before anything else, so that it is the first thing the session does.
         if s.restored() is .Some((uri, ms)) { let _ = deck.try_send(.Prime { uri, ms }) }
         let first = if s.restored() is .Some((uri, _)) { uri } else { "" }
-        let t2 = fork { if mode.pretend { pretend_on(library, news) { DesktopCalls.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { DesktopCalls.browse(url) } }) { DesktopCalls.wake() } } }
+        let t2 = fork { if mode.pretend { pretend_on(library, news) { DesktopCalls.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, solo, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { DesktopCalls.browse(url) } }) { DesktopCalls.wake() } } }
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
-        let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { DesktopCalls.wake() } }
+        let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, library, news, told, now, ring) { DesktopCalls.wake() } }
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
