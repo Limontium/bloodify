@@ -172,7 +172,7 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
             v.text_box("t", title, .Fill, px(44.0), v.style(type_of(32.0 * look.title, TITLES, 0xffffff)))
             v.describe_heading()
             v.spacer("b", .Fill, px(8.0))
-            v.text_box("x", text, .Fill, px(if step is .Key { 48.0 } else { 118.0 }), v.style(type_of(15.5, REGULAR, 0xccc5e2)))
+            v.text_box("x", text, .Fill, px(if step is .Key { 48.0 } else { 118.0 }), v.style(type_of(15.5, REGULAR, 0xcbd1d7)))
             match step {
                 .Key => {
                     v.spacer("k0", .Fill, px(12.0))

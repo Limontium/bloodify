@@ -362,6 +362,7 @@ pub struct SoloView {
     pub waited: u64 = 0
     /// The song that plays now is Soloist's.
     pub now: bool = false
+    pub remote_queue: bool = false
 }
 @derive(Copy, Eq, Show) pub enum SoloStep { Key, Fetch, Pair, Hear, Done, Bad }
 
@@ -602,6 +603,7 @@ pub enum Ask {
     Kept { clear: bool }
     /// In which of the person's playlists these songs are.
     Where { ticket: u64, songs: Vec<str> }
+    QueueInfo(Vec<str>)
 }
 
 /// What the library's thread answers.
@@ -648,6 +650,9 @@ pub enum Told {
     Started { ticket: u64, ms: u64 }
     /// The song that was ready has followed the one before.
     Followed(u64)
+    /// Snapshot of the Spotify queue for the current song.
+    RemoteQueue { ticket: u64, uri: str, upcoming: Vec<soloist.Entry> }
+    RemoteSong { ticket: u64, song: Song, on: bool, at_ms: u64 }
     Ended(u64)
     Failed { ticket: u64, why: str, passing: bool, refused: Refused }
     /// The headphones are gone; it has paused.

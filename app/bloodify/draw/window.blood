@@ -60,7 +60,7 @@ fn player_logo(mut w: ui.Window, path: str) -> ui.ImageId needs { ui.WindowHost,
 }
 
 fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x201d5c), to: ink(BACK), vertical: true }) }) })
+    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x212428), to: ink(BACK), vertical: true }) }) })
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
         if !look.logo.is_none() { v.image("logo", ui.Size { w: 132.0, h: 132.0 }, look.logo) }
         gap(mut v, "g", 22.0)

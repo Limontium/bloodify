@@ -274,3 +274,17 @@ pub fn Queue.lengthen(mut q: Queue, songs: Vec<u32>) {
         } else { q.rest.push(e) }
     }
 }
+
+/// Keep history and unique row keys, discard the previous playback context.
+fn Queue.interrupt(mut q: Queue, song: u32) {
+    q.leave()
+    q.mine = []
+    q.rest = []
+    q.context = []
+    q.from = ""
+    q.from_name = ""
+    q.begun = 0
+    q.shuffle = false
+    q.repeat = .Off
+    q.now = .Some(q.entry(song, NOWHERE, true))
+}

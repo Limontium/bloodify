@@ -84,6 +84,8 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .Open(on) => s.open(on, mut cmds)
         .PlayList { uri, mixed } => s.play_list(uri, .None, mixed, mut cmds)
         .Toggle => s.toggle(mut cmds)
+        .Next if s.solo.now && s.solo.remote_queue => s.solo_asks.push(.Navigate { ticket: s.playing, forward: true })
+        .Previous if s.solo.now && s.solo.remote_queue => s.solo_asks.push(.Navigate { ticket: s.playing, forward: false })
         .Next => s.skip(true, mut cmds)
         .Previous => {
             if s.play.at_ms > 3000 { s.seek(0) } else { s.back(mut cmds) }
@@ -445,7 +447,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.SignOut)
         }
         .Hush(id) => s.toasts.retain { t => t.id != id }
-        .Line(key) => if s.queue.jump(key) is .Some(e) { s.start(e, mut cmds) }
+        .Line(key) => s.select_queued(key, mut cmds)
         .SignIn => {
             s.no_entry = ""
             s.guest = false
@@ -685,6 +687,7 @@ priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
         return
     }
     let uri = song.uri.clone()
+    s.solo.remote_queue = false
     s.ticket += 1
     s.playing = s.ticket
     s.ready = .None
@@ -732,6 +735,11 @@ priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 /// Loads what comes next, so that it can follow at once and without a gap.
 pub fn State.prepare(mut s: State) {
+    // Explicit edits to the displayed queue return playback to local control.
+    if s.solo.remote_queue {
+        s.solo.remote_queue = false
+        s.solo_asks.push(.LocalQueue(s.playing))
+    }
     if s.play.song is .None { return }
     s.queue.look_ahead()
     // What can't be played is passed over here already.
@@ -1028,6 +1036,12 @@ priv fn State.drop(mut s: State, d: Drag, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+priv fn State.select_queued(mut s: State, key: u64, mut cmds: ui.Cmds<Msg>) {
+    if s.solo.now && s.solo.remote_queue && s.queue.peek(true) is .Some(first) && first.key == key {
+        s.solo_asks.push(.Navigate { ticket: s.playing, forward: true })
+    } else if s.queue.jump(key) is .Some(e) { s.start(e, mut cmds) }
+}
+
 /// Opens what was clicked: plays a song, goes to a list.
 priv fn State.open(mut s: State, on: Spot, mut cmds: ui.Cmds<Msg>) {
     match on {
@@ -1055,7 +1069,7 @@ priv fn State.open(mut s: State, on: Spot, mut cmds: ui.Cmds<Msg>) {
             if s.place is .Search { s.remember_search() }
             s.go(.List(uri.clone()))
         }
-        .Line(key) => if s.queue.jump(key) is .Some(e) { s.start(e, mut cmds) }
+        .Line(key) => s.select_queued(key, mut cmds)
         .Now | .Nothing => {}
     }
 }

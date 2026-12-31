@@ -159,3 +159,17 @@ pub fn count(n: u64) -> str {
 }
 
 pub fn songs(n: u64) -> str { if n == 1 { "1 song" } else { "${count(n)} songs" } }
+
+
+/// Soloist can send only a URI for later rows. Fill gaps without erasing
+/// library details, including artist links and the album cover.
+fn Songs.remote_song(mut songs: Songs, song: Song) -> u32 {
+    let .Some(id) = songs.find(song.uri) else { return songs.put(song.clone()) }
+    let old = songs.get(id)
+    if old.name.is_empty() { songs.all[id.to_u64()].name = song.name.clone() }
+    if songs.get(id).by.is_empty() { songs.all[id.to_u64()].by = song.by.clone() }
+    if songs.get(id).album.is_empty() { songs.all[id.to_u64()].album = song.album.clone() }
+    if songs.get(id).cover.is_empty() { songs.all[id.to_u64()].cover = song.cover.clone() }
+    if songs.get(id).ms == 0 { songs.all[id.to_u64()].ms = song.ms }
+    id
+}

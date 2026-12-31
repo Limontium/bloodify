@@ -64,7 +64,7 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
                 v.on_key(.Enter, ui.Mods {}, .AskedPick)
             }
             if !q.is_empty() { icon(mut v, s.way(), "x", "xmark.circle.fill", "Clear", 28.0, 13.0, FAINT, .Query("")) } else if !s.asking && s.ask_w() > 200.0 {
-                word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa69fc2))
+                word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa8aeb5))
                 v.spacer("e", px(8.0), px(1.0))
             }
         }
@@ -163,7 +163,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         for i in 0..s.folders.len() {
             v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center }) { v =>
                 symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(BLOOD))
-                line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xccc5e2))
+                line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xcbd1d7))
                 icon(mut v, s.way(), "x", "xmark", "Remove the folder", 28.0, 11.0, DIM, .DropFolder(i))
             }
         }

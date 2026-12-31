@@ -596,6 +596,14 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
             if !cards.is_empty() { let _ = news.try_send(.Shelf { of: of.clone(), shelf: Shelf { name: name.clone(), cards } }) }
         } catch { e => passed_over(e) }
         .Find { text, from, count } => d.find_next = .Some((text.clone(), from, count))
+        .QueueInfo(uris) => try {
+            d.learn(mut s, uris)?
+            let songs: Vec<Song> = []
+            for uri in uris {
+                if d.songs.get(uri) is .Some(song) && song.blocked.is_empty() && !song.name.is_empty() { songs.push(song.clone()) }
+            }
+            if !songs.is_empty() { let _ = news.try_send(.Songs(songs)) }
+        } catch { e => passed_over(e) }
         .Words(uri) => {
             if uri.starts_with("file:") { return }
             let words: Words = try {

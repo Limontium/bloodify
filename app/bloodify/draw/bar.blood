@@ -29,7 +29,7 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
         v.col("line", ui.Box { h: .Fill, justify: .Center }) { v =>
             v.decorative()
             v.row("l", ui.Box { h: px(thick) }) { v =>
-                v.rect("on", ui.Box { w: px(x), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x476aff), to: ink(0xf29bdb) }) }) })
+                v.rect("on", ui.Box { w: px(x), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x8f969f), to: ink(0xf4f6f8) }) }) })
                 v.rect("off", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(white(0.10)) }) })
             }
         }
@@ -44,7 +44,7 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 }
 
 fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
-    let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)), hover_bg: .Some(ink(0xffffff)), pressed_bg: .Some(ink(0xdcd7ef)) })
+    let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)), hover_bg: .Some(ink(0xffffff)), pressed_bg: .Some(ink(0xdce0e4)) })
     v.row("transport", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { v =>
         if !s.slim() { switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 36.0, 17.0, .Shuffle) }
         icon(mut v, s.way(), "back", "backward.fill", "Previous", 40.0, 19.0, TEXT, .Previous)
@@ -74,7 +74,7 @@ fn draw_bar(mut v: ui.View<Msg>, look: Look, s: State) {
     let goal = if s.drag is .Some(d) && d.live { s.target(d) is .LineEnd && d.y >= s.h - BAR_H } else { false }
     v.stack("bar", ui.Box { h: px(BAR_H + 6.0), style: v.style(ui.Style { bg: .None }) }) { v =>
         v.col("back", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { v =>
-            v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if goal { ink(0x18204b) } else { ink(0x0e0e22) }) }) })
+            v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if goal { ink(0x181a1d) } else { ink(0x101113) }) }) })
         }
         // Beside the line only the time moves, once a second.
         let at = if s.play.held is .Some(x) { bits(x) } else if look.apart >= 2 { 0 } else { s.play.at_ms / 1000 + 1 }

@@ -3,7 +3,7 @@ namespace bloodify
 
 fn draw_right(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.right_w() == 0.0 { return }
-    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x0e0e22)), clip_children: true }) }) { v => match s.right {
+    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x101113)), clip_children: true }) }) { v => match s.right {
         .Queue => draw_queue(mut v, look, s)
         .Lyrics => if s.song_now() is .Some(song) && (s.words is .Timed(_) || song.uri.starts_with("spotify:track:")) {
             let footer = if song.uri.starts_with("spotify:track:") { 84.0 } else { 48.0 }
@@ -39,9 +39,12 @@ fn draw_timing(mut v: ui.View<Msg>, s: State) {
             }
         }
     }
+    let mode = if s.words is .Timed(vs) && verse_at(vs, s.lyric_clock(s.play.at_ms, false), 0) is .Some(i) {
+        if has_fragments(vs[i]) { "Word" } else { "Line" }
+    } else { "" }
     let ms = s.lyric_offset()
     v.row("sync", ui.Box { h: px(32.0), align: .Center, gap: 6.0 }) { v =>
-        line(mut v, "label", if ms > 0 { "+$ms ms" } else { "$ms ms" }, .Fill, type_of(14.0, DIGITS, TEXT))
+        line(mut v, "label", if ms > 0 { "$mode +$ms ms" } else { "$mode $ms ms" }, .Fill, type_of(14.0, DIGITS, TEXT))
         pill_small(mut v, "less", "−100", .LyricShift { uri: song.uri.clone(), ms: ms - 100 })
         pill_small(mut v, "more", "+100", .LyricShift { uri: song.uri.clone(), ms: ms + 100 })
         pill_small(mut v, "reset", "Reset", .LyricShift { uri: song.uri.clone(), ms: 0 })
@@ -61,7 +64,7 @@ fn draw_now(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             v.space()
             icon(mut v, s.way(), "x", "xmark", "Close the panel", 32.0, 12.0, DIM, .Show(.Now))
         }
-        v.stack("art", ui.Box { w: px(w), h: px(w), style: v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x10132a)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.45 }) }) { v => cover(mut v, look, "c", song.cover, song.album, w, 10.0) }
+        v.stack("art", ui.Box { w: px(w), h: px(w), style: v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x101113)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.45 }) }) { v => cover(mut v, look, "c", song.cover, song.album, w, 10.0) }
         gap(mut v, "g1", 14.0)
         v.row("song", ui.Box { h: px(60.0), gap: 8.0, align: .Center }) { v =>
             v.col("w", ui.Box { gap: 0.0 }) { v =>
@@ -107,10 +110,10 @@ fn draw_now(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 
 /// Three lines of the words, the one that is sung first, on the cover's colour. A press opens them all.
 fn draw_glimpse(mut v: ui.View<Msg>, look: Look, s: State, vs: Vec<Verse>, song: Song, w: f32) {
-    let light = if look.covers.tint(song.cover) is .Some(t) { ink(t) } else { ink(0x473493) }
+    let light = if look.covers.tint(song.cover) is .Some(t) { ink(t) } else { ink(0x46494d) }
     let at = verse_at(vs, s.play.at_ms) ?? 0
-    let deep = mix(ink(0x10132a), light, 0.42)
-    v.col("words", ui.Box { w: px(w), h: px(178.0), gap: 6.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 10.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(deep), hover_bg: .Some(mix(ink(0x10132a), light, 0.5)), clip_children: true }) }) { v =>
+    let deep = mix(ink(0x101113), light, 0.42)
+    v.col("words", ui.Box { w: px(w), h: px(178.0), gap: 6.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 10.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(deep), hover_bg: .Some(mix(ink(0x101113), light, 0.5)), clip_children: true }) }) { v =>
         v.on_click(.Show(.Lyrics))
         line(mut v, "h", "Lyrics", .Fill, type_of(15.5, HALF, TEXT))
         for i in at..std.num.min(at + 3, vs.len()) {
@@ -191,7 +194,7 @@ fn draw_line(mut v: ui.View<Msg>, look: Look, s: State, e: Entry, y: f32, goal: 
         v.row("r", ui.Box { h: px(LINE_ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if hot { white(0.07) } else { ui.Color.clear() }), border_w: if goal == .Line(e.key) { 1.0 } else { 0.0 }, border: .Some(ink(BRIGHT)) }) }) { v =>
             cover(mut v, look, "c", song.cover, song.album, 40.0, 4.0)
             v.col("w", ui.Box { gap: 0.0 }) { v =>
-                line(mut v, "t", song.name, .Fill, type_of(14.5, REGULAR, TEXT))
+                line(mut v, "t", if song.name.is_empty() { "Spotify track" } else { song.name }, .Fill, type_of(14.5, REGULAR, TEXT))
                 line(mut v, "b", song.by, .Fill, type_of(14.0, REGULAR, DIM))
             }
             if hot { symbol(mut v, s.way(), "g", "line.3.horizontal", 24.0, 12.0, 2, ink(FAINT)) } else { v.text_box("l", clock(song.ms), px(40.0), px(19.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(13.0, DIGITS, .Right) })) }
@@ -199,7 +202,7 @@ fn draw_line(mut v: ui.View<Msg>, look: Look, s: State, e: Entry, y: f32, goal: 
     }
 }
 
-fn State.next_from(s: State) -> str { if s.queue.list_name().is_empty() { "Next" } else { "Next from ${s.queue.list_name()}" } }
+fn State.next_from(s: State) -> str { if s.solo.remote_queue { "Next from Spotify" } else if s.queue.list_name().is_empty() { "Next" } else { "Next from ${s.queue.list_name()}" } }
 
 /// The line that is sung at `ms`.
 pub fn verse_at(vs: Vec<Verse>, ms: u64, ahead: u64 = 250) -> Option<u64> {
@@ -220,7 +223,7 @@ fn draw_words(mut v: ui.View<Msg>, look: Look, s: State, w: f32, h: f32, size: f
         .Missing => "No words for this song"
         .Plain(ls) => {
             v.scroll("words", ui.Box { h: .Fill, gap: size * 0.4, pad: ui.Insets { left: size, top: size * 2.0, right: size, bottom: size * 4.0 } }) { v =>
-                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(ls[i], type_of(size * 0.8, HALF, 0xded8f4)))) }
+                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(ls[i], type_of(size * 0.8, HALF, 0xdce0e4)))) }
             }
             return
         }
@@ -285,15 +288,16 @@ fn draw_verses(mut v: ui.View<Msg>, s: State, vs: Vec<Verse>, w: f32, h: f32, si
     }
 }
 
-/// Line timestamps only give us an estimate. Keep the usual highlight when
-/// there is no following boundary or a long instrumental break.
-fn lyric_fill(vs: Vec<Verse>, i: u64, ms: u64) -> Option<f32> {
-    if i >= vs.len() || vs[i].words.is_empty() { return .None }
-    let start = vs[i].ms
-    let end = line_end(vs, i)
-    if end <= start || end - start > 12000 { return .None }
-    if ms <= start { return .Some(0.0) }
-    .Some(std.f32.min(1.0, (ms - start).to_f32() / (end - start).to_f32()))
+/// A start and end for the entire line cannot time individual words.
+fn has_fragments(line: Verse) -> bool {
+    let last = WordCue { ms: line.ms, byte_at: 0 }
+    let inside = false
+    for cue in line.cues {
+        if cue.ms < last.ms || cue.byte_at < last.byte_at || cue.byte_at > line.words.len() { return false }
+        if cue.byte_at > 0 && cue.byte_at < line.words.len() { inside = true }
+        last = cue.clone()
+    }
+    inside
 }
 
 // Follow the animated position across line changes. Only the active line
@@ -454,11 +458,10 @@ fn cue_width(mut v: ui.View<Msg>, words: str, rows: Vec<str>, size: f32, boundar
 
 fn timed_fill(mut v: ui.View<Msg>, vs: Vec<Verse>, i: u64, ms: u64, rows: Vec<str>, size: f32) -> Option<f32> {
     let line = vs[i]
-    if line.cues.is_empty() || line.words.is_empty() { return lyric_fill(vs, i, ms) }
+    if !has_fragments(line) { return .None }
     let a = WordCue { ms: line.ms, byte_at: 0 }
     let b = WordCue { ms: line_end(vs, i), byte_at: line.words.len() }
     for cue in line.cues {
-        if cue.ms < a.ms || cue.byte_at < a.byte_at || cue.byte_at > line.words.len() { return lyric_fill(vs, i, ms) }
         if cue.ms > ms { b = cue.clone(); break }
         a = cue.clone()
     }

@@ -4,7 +4,7 @@
 
 Press L in the library to open the Lyrics sidebar. Timing controls appear below synchronized lyrics. Press V to open Album Art directly and O to toggle the timing controls. Use −100 and +100 to adjust the timing in 100 ms steps. Reset clears the adjustment. Positive values show lyrics earlier. The range is −5000 to +5000 ms.
 
-Offsets are saved by track URI and shared between Album Art and the Lyrics sidebar. Reset removes the current track’s entry. The old global offset is ignored because it has no track identity. Moving a local file changes its URI. Clicking a line seeks with the inverse offset. Both views show unsung text at 48% opacity and fill the sung portion in white. The Now Playing preview retains its original timing.
+Offsets are saved by track URI and shared between Album Art and the Lyrics sidebar. Reset removes the current track’s entry. The old global offset is ignored because it has no track identity. Moving a local file changes its URI. Clicking a line seeks with the inverse offset. The timing panel shows Word for a line with internal timing markers and Line for a whole-line highlight. In Word mode, both views show unsung text at 48% opacity and fill the sung portion in white. The Now Playing preview retains its original timing.
 
 ## Automatic timing and privacy
 
@@ -29,7 +29,7 @@ The active verse stays sharp. Both immediate neighbours come into focus as the s
 
 - [Spotify, #7](https://github.com/Limontium/yummysic/issues/7). For LINE_SYNCED lyrics, use startTimeMs and a valid endTimeMs within the line interval. A missing or zero end time falls back to the next start. The local simulator returns an empty syllables array. The [upstream librespot implementation](https://github.com/librespot-org/librespot/blob/dev/metadata/src/lyrics.rs) leaves syllable parsing as a TODO. The local self-test counts entries without printing lyrics. Their meaning on live accounts remains unverified.
 - [Local files, #10](https://github.com/Limontium/yummysic/issues/10). Embedded Enhanced LRC markers and millisecond ID3 SYLT fragments with line breaks are supported. Repeated LRC lines retain the relative offsets of their markers. The player does not load separate .lrc files next to audio files.
-- [Highlighting, #8](https://github.com/Limontium/yummysic/issues/8). Interpolate between markers using the measured width of wrapped text. With only line timestamps, the sweep approximates vocal timing. Highlight the whole line when it has no internal markers and its ending is unknown or more than 12 seconds away.
+- [Highlighting, #8](https://github.com/Limontium/yummysic/issues/8). Interpolate between markers using the measured width of wrapped text. Highlight the whole line if its internal timing markers are missing or invalid. A single span covering the entire line counts as line timing, even with an explicit end.
 - [Calibration, #11](https://github.com/Limontium/yummysic/issues/11). Check pause, scrubbing, click-to-seek, reset and restart on both local files and Soloist.
 
 ## Verification

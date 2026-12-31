@@ -103,7 +103,17 @@ priv fn understand(message: [u8], mut n: Now) -> Heard {
             n.quality = if q == "unknown" { "" } else { q }
             n.bits = whole(v, "audio_quality/source_bit_depth")
         },
-        "track_changed" => take_song(mut n, v),
+        "track_changed" => {
+            let previous = n.uri.clone()
+            take_song(mut n, v)
+            // Until position_sync arrives, never apply the previous track's clock
+            // to a new song. It could immediately trigger the next queue handoff.
+            if n.uri != previous {
+                n.at_ms = 0
+                n.since_ms = 0
+                n.speed = 0.0
+            }
+        },
         "playback_changed" => take_status(mut n, v),
         "volume_changed" => { n.volume = whole(v, "volume") },
         "device_changed" => { n.active = yes(v, "is_active") },
@@ -122,3 +132,14 @@ priv fn understand(message: [u8], mut n: Now) -> Heard {
 
 /// A command; `more` is JSON behind a comma, or "".
 priv fn command(name: str, more: str = "") -> str { "{\"type\":\"command\",\"command\":\"$name\"$more}" }
+
+
+test "a track change waits for its own position and preserves duplicate updates" {
+    let n = Now { uri: "spotify:track:old", at_ms: 175000, since_ms: 500, speed: 1.0 }
+    let change = b"{\"type\":\"track_changed\",\"item\":{\"uri\":\"spotify:track:new\"}}"
+    let _ = understand(change, mut n)
+    assert n.uri == "spotify:track:new" && n.place(1000) == 0
+    let _ = understand(b"{\"type\":\"position_sync\",\"position\":{\"position_ms\":700,\"timestamp_ms\":1000,\"speed\":1}}", mut n)
+    let _ = understand(change, mut n)
+    assert n.place(1200) == 900
+}

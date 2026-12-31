@@ -1,6 +1,6 @@
 pkgname=yummysic-omarchy
 pkgver=@VERSION@
-pkgrel=1
+pkgrel=2
 pkgdesc='Yummysic Linux player for Omarchy'
 arch=(x86_64)
 url='https://github.com/Limontium/yummysic'

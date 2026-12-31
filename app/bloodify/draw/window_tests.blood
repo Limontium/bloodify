@@ -910,13 +910,11 @@ test "V opens album art immediately and O toggles song timing" {
     assert !r.s.show_lyrics()
 }
 
-test "album lyric fill follows playback on seeks and skips gaps without a usable interval" {
-    let vs: Vec<Verse> = [Verse { ms: 1000, words: "Проверка" }, Verse { ms: 3000, words: "" }, Verse { ms: 5000, words: "End" }]
-    assert lyric_fill(vs, 0, 900) == .Some(0.0)
-    assert lyric_fill(vs, 0, 2500) == .Some(0.75)
-    assert lyric_fill(vs, 0, 1500) == .Some(0.25)
-    assert lyric_fill(vs, 1, 4200) is .None
-    assert lyric_fill(vs, 2, 5500) is .None
+test "line timestamps never simulate word timing" {
+    let vs: Vec<Verse> = [Verse { ms: 1000, words: "AA BB" }, Verse { ms: 3000, words: "CC" }]
+    assert !has_fragments(vs[0])
+    assert !has_fragments(Verse { ms: 100, words: "AA BB", cues: [WordCue { ms: 100, byte_at: 0 }, WordCue { ms: 300, byte_at: 5 }] })
+    assert !has_fragments(Verse { ms: 100, words: "AA BB", cues: [WordCue { ms: 200, byte_at: 2 }, WordCue { ms: 150, byte_at: 5 }] })
     let s = State { stage: true, words: .Timed(vs) }
     s.play.on = true
     assert s.tick_ms() == 33
@@ -969,7 +967,7 @@ test "fragment markers follow measured rows and respect explicit line ends" {
         assert timed_fill(mut v, vs, 0, 1550, rows, 20.0) == .Some(0.75)
         assert timed_fill(mut v, vs, 0, 2300, rows, 20.0) == .Some(1.0)
         let last: Vec<Verse> = [Verse { ms: 100, words: "X", end_ms: 300 }]
-        assert lyric_fill(last, 0, 200) == .Some(0.5)
+        assert timed_fill(mut v, last, 0, 200, ["X"], 20.0) is .None
         draw(mut v, look, s)
     })
 }
@@ -1038,4 +1036,55 @@ test "three lyric verses stay sharp while outer verses blur progressively" {
     assert verse_radius(40.0, 5, 4, 3.5) > 0.0
     assert verse_radius(23.0, 7, 4, 4.0) > verse_radius(23.0, 1, 4, 4.0)
     assert verse_radius(52.0, 0, 4, 4.0) == 4.0
+}
+
+test "remote Soloist selection interrupts playback without starting the local next song" {
+    let n = soloist.Now { uri: "spotify:track:remote", name: "Synthetic", status: .Playing }
+    assert remote_change(n, "other", "", 100000, 30000)
+    assert remote_change(n, "other", "queued", 100000, 93000)
+    assert !remote_change(n, "other", n.uri, 100000, 93000)
+    assert !remote_change(n, "other", "", 100000, 99500)
+    assert !remote_change(n, n.uri, "", 100000, 30000)
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.playing = 12
+    s.ticket = 12
+    s.solo.now = true
+    s.right = .Lyrics
+    assert s.queue.peek(false) is .Some(_)
+    s.told(.RemoteSong { ticket: 11, song: Song { uri: n.uri.clone() }, on: true, at_ms: 0 }, mut cmds)
+    assert s.play.song == .Some(0)
+    s.told(.RemoteSong { ticket: 12, song: Song { uri: n.uri.clone(), name: n.name.clone() }, on: true, at_ms: 400 }, mut cmds)
+    assert s.song_now() is .Some(x) && x.uri == n.uri
+    assert s.queue.now is .Some(e) && s.play.song == .Some(e.song)
+    assert s.play.at_ms == 400 && s.play.on && s.words_of == s.play.song
+    assert s.solo.remote_queue && s.queue.len() == 0 && s.queue.from.is_empty()
+    assert s.orders.is_empty() && s.ready is .None
+    let known = s.lib.songs.get(1).uri.clone()
+    let title = s.lib.songs.get(1).name.clone()
+    let items: Vec<soloist.Entry> = [waits(known, true), waits("spotify:track:new", false), waits(known, false)]
+    s.told(.RemoteQueue { ticket: 12, uri: "stale", upcoming: items.clone() }, mut cmds)
+    assert s.queue.len() == 0
+    s.told(.RemoteQueue { ticket: 12, uri: n.uri.clone(), upcoming: items }, mut cmds)
+    assert s.queue.len() == 3 && s.queue.rest[0].song == 1 && s.queue.rest[2].song == 1
+    assert s.lib.songs.get(1).name == title && s.queue.rest[0].key != s.queue.rest[2].key
+    on(mut s, .Next, mut cmds)
+    on(mut s, .Previous, mut cmds)
+    assert s.solo_asks[0] is .Navigate { ticket: 12, forward: true }
+    assert s.solo_asks[1] is .Navigate { ticket: 12, forward: false }
+    on(mut s, .Line(s.queue.rest[0].key), mut cmds)
+    assert s.solo_asks[2] is .Navigate { ticket: 12, forward: true }
+    assert s.orders.is_empty() && s.queue.len() == 3
+    s.told(.RemoteSong { ticket: 12, song: Song { uri: "spotify:track:new", name: "Second" }, on: true, at_ms: 0 }, mut cmds)
+    assert s.song_now() is .Some(y) && y.name == "Second"
+    assert s.queue.len() == 0
+    s.told(.RemoteQueue { ticket: 12, uri: "spotify:track:new", upcoming: [waits(known, false)] }, mut cmds)
+    assert s.queue.len() == 1
+    s.told(.RemoteQueue { ticket: 12, uri: "spotify:track:new", upcoming: [] }, mut cmds)
+    assert s.queue.len() == 0
+    s.queue.add([1])
+    s.prepare()
+    assert !s.solo.remote_queue && s.ready is .Some(_)
+    s.told(.RemoteQueue { ticket: 12, uri: "spotify:track:new", upcoming: [] }, mut cmds)
+    assert s.queue.len() == 1
 }

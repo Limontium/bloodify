@@ -29,7 +29,7 @@ if [[ ${1:-} == --arch ]]; then
     sum=$(sha256sum "$archive" | cut -d' ' -f1)
     sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sum/g" ../../packaging/arch/PKGBUILD.in >PKGBUILD
     makepkg
-    pkg="yummysic-omarchy-$version-1-x86_64.pkg.tar.zst"
+    pkg="yummysic-omarchy-$version-2-x86_64.pkg.tar.zst"
     bsdtar -xOf "$pkg" usr/lib/yummysic/yummysic | cmp - yummysic/yummysic
     files+=("$pkg")
 fi

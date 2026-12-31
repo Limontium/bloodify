@@ -8,27 +8,15 @@ pub fn State.page_cover(s: State, look: Look) -> str {
     if s.open_list() is .Some(l) { if !early.is_empty() && !l.cover.is_empty() && look.covers.tint(l.cover) is .None && look.covers.tint(early) is .Some(_) { early } else { l.cover.clone() } } else { early }
 }
 
-/// The colour a page is lit in, from its cover.
-fn State.light(s: State, look: Look) -> ui.Color {
-    if s.on_artist() && s.open_list() is .Some(l) && look.covers.wide(l.banner) is .Some(x) { return if look.wide < 1.0 { mix(s.light_before(look), ink(x.tint), look.wide) } else { ink(x.tint) } }
-    s.light_before(look)
-}
-fn State.light_before(s: State, look: Look) -> ui.Color {
-    let url: str = match s.place {
-        .List(u) => if u == LIKED { return ink(0x5841bb) } else { s.page_cover(look) }
-        .Search | .Settings | .Equalizer => return ink(0x161931)
-        .Shelf { of, .. } => if s.lib.list(of) is .Some(l) { l.cover.clone() } else { "" }
-        .Home => if s.song_now() is .Some(n) { n.cover.clone() } else { "" }
-    }
-    if look.covers.tint(url) is .Some(t) { if look.fade < 1.0 && (s.place is .List(_)) { mix(ink(0x262963), ink(t), look.fade) } else { ink(t) } } else { ink(0x262963) }
-}
+/// Keep the library background neutral regardless of the current artwork.
+const GRAPHITE: u32 = 0x303338
 
 fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
     let w = s.main_w()
     let h = s.main_h()
     let off = std.f32.min(s.off(), s.most())
     let page = s.page()
-    let light = s.light(look)
+    let light = ink(GRAPHITE)
     v.stack("main", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)), clip_children: true }) }) { v =>
         // The light falls from the top and goes with the page.
         let deep = if s.place is .List(_) { 1.0 } else { 0.7 }
@@ -158,8 +146,8 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
             draw_ask(mut v, s)
             return
         }
-        icon(mut v, s.way(), "back", "chevron.left", "Back", 32.0, 15.0, if s.back.is_empty() { 0x454563 } else { TEXT }, .Back)
-        icon(mut v, s.way(), "on", "chevron.right", "Forward", 32.0, 15.0, if s.ahead.is_empty() { 0x454563 } else { TEXT }, .Ahead)
+        icon(mut v, s.way(), "back", "chevron.left", "Back", 32.0, 15.0, if s.back.is_empty() { 0x46494d } else { TEXT }, .Back)
+        icon(mut v, s.way(), "on", "chevron.right", "Forward", 32.0, 15.0, if s.ahead.is_empty() { 0x46494d } else { TEXT }, .Ahead)
         // In the middle of the page, whatever stands beside it.
         v.spacer("s", px((s.main_w() - s.ask_w()) * 0.5 - 96.0), px(1.0))
         draw_ask(mut v, s)
@@ -186,7 +174,7 @@ fn round_play(mut v: ui.View<Msg>, look: Look, key: str, s: State, uri: str, siz
     let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)), shadow_blur: size * 0.4, shadow_dy: 4.0, shadow_alpha: 0.4 })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
         unseen(mut v, "b", if on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(ink(0x000000, 0.2)) }, if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
-        sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, 0xffffff, true)
+        sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, BACK, true)
     }
     tip(mut v, if on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child(key))))
 }
@@ -227,15 +215,15 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
     let room = if wide { w - 64.0 } else { w - 64.0 - art - 28.0 }
     v.col("hero", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
         v.row("up", ui.Box { h: px(up - PAGE_TOP), gap: 28.0, align: .End }) { v =>
-            if !wide { v.stack("art", ui.Box { w: px(art), h: px(art), style: v.style(ui.Style { radius: if round { art * 0.5 } else { 10.0 }, bg: .Some(ink(0x10132a)), shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.5 }) }) { v =>
+            if !wide { v.stack("art", ui.Box { w: px(art), h: px(art), style: v.style(ui.Style { radius: if round { art * 0.5 } else { 10.0 }, bg: .Some(ink(0x101113)), shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.5 }) }) { v =>
                 v.stack("fade", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: look.fade }) }) { v => face(mut v, look, s, l.uri, if l.uri == LIKED { LIKED.clone() } else { s.page_cover(look) }, l.name, art, if round { art * 0.5 } else { 10.0 }) }
             } }
             v.col("words", ui.Box { gap: 0.0, justify: .End }) { v =>
-                line(mut v, "kind", kind, .Fill, type_of(14.5, MEDIUM, 0xded8f4))
+                line(mut v, "kind", kind, .Fill, type_of(14.5, MEDIUM, 0xdce0e4))
                 let size = fit(mut v, look, l.name, room)
                 v.text_box("name", l.name, .Fill, px(size * 1.24), v.style(set_in(l.name, type_of(size, TITLES, 0xffffff))))
                 v.describe_heading()
-                if round { line(mut v, "heard", if l.listeners > 0 { "${count(l.listeners)} monthly listeners" } else { "" }, .Fill, type_of(14.5, MEDIUM, 0xded8f4)) } else if !l.about.is_empty() { line(mut v, "about", l.about, .Fill, type_of(14.5, REGULAR, 0xbbb4d4)) }
+                if round { line(mut v, "heard", if l.listeners > 0 { "${count(l.listeners)} monthly listeners" } else { "" }, .Fill, type_of(14.5, MEDIUM, 0xdce0e4)) } else if !l.about.is_empty() { line(mut v, "about", l.about, .Fill, type_of(14.5, REGULAR, 0xb3b8bf)) }
                 v.spacer("s", .Fill, px(4.0))
                 if !round { v.row("facts", ui.Box { gap: 6.0, align: .Center }) { v =>
                     if !l.by.is_empty() && !round { words_button(mut v, "by", l.by, type_of(14.5, HALF, TEXT), .Open(.Card(l.by_uri.clone()))) }
@@ -243,7 +231,7 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
                     let part = l.rows.len() < l.total
                     let songs_ = if sort is .Show { if l.total == 1 { "1 episode" } else { "${count(l.total)} episodes" } } else { songs(l.total) }
                     let facts = if early { "" } else if l.total == 0 { "Nothing in here yet" } else if part { "$songs_, reading ${count(l.rows.len())}${if s.sorted() is .Some(_) { "; sorted when all are here" } else { "" }}" } else { "$songs_, ${length(ms)}" }
-                    line(mut v, "n", facts, .Fill, type_of(14.5, REGULAR, 0xbbb4d4))
+                    line(mut v, "n", facts, .Fill, type_of(14.5, REGULAR, 0xb3b8bf))
                 } }
             }
         }
@@ -428,7 +416,7 @@ fn draw_life(mut v: ui.View<Msg>, s: State, l: List) {
     }
     v.col("life", ui.Box { w: px(w), h: px(72.0) }) { v =>
         if short { v.on_click(.Life) }
-        v.text_box("t", text, .Fill, px(72.0), v.style(type_of(15.0, REGULAR, if short && !s.rolling && v.hover_within(v.scope_id()) { TEXT } else { 0xbbb4d4 })))
+        v.text_box("t", text, .Fill, px(72.0), v.style(type_of(15.0, REGULAR, if short && !s.rolling && v.hover_within(v.scope_id()) { TEXT } else { 0xb3b8bf })))
     }
 }
 
@@ -451,7 +439,7 @@ fn draw_liked(mut v: ui.View<Msg>, look: Look, s: State, l: List) {
 /// The wide picture of an artist, `h` high, dark towards the name at its foot, where it goes over into the page.
 fn draw_banner(mut v: ui.View<Msg>, look: Look, s: State, w: f32, h: f32, url: str) {
     let .Some(x) = look.covers.wide(url) else { return }
-    let foot = mix(ink(BACK), s.light(look), 0.11)
+    let foot = mix(ink(BACK), ink(GRAPHITE), 0.11)
     v.stack("banner", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { clip_children: true, opacity: look.wide }) }) { v =>
         v.decorative()
         let (iw, ih) = if w * x.tall >= h { (w, w * x.tall) } else { (h / x.tall, h) }

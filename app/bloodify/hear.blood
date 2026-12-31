@@ -268,6 +268,34 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
             s.play.trouble = ""
             s.halt = .None
         }
+        .RemoteSong { ticket, song, on, at_ms } => if s.solo.now && ticket == s.playing && ticket != 0 {
+            let id = s.lib.songs.remote_song(song)
+            s.solo.remote_queue = true
+            if s.right is .Queue { s.right_scroll = 0.0 }
+            s.queue.interrupt(id)
+            s.ready = .None
+            s.play = Play { song: .Some(id), on, at_ms }
+            s.halt = .None
+            s.refused = 0
+            s.want_words()
+        }
+        .RemoteQueue { ticket, uri, upcoming } => if s.solo.now && s.solo.remote_queue && ticket == s.playing && s.song_now() is .Some(current) && current.uri == uri {
+            let ids: Vec<u32> = []
+            let missing: Vec<str> = []
+            for item in upcoming {
+                if !item.uri.starts_with("spotify:track:") { continue }
+                let id = s.lib.songs.remote_song(Song { uri: item.uri.clone(), name: item.name.clone(), by: item.by.clone(), ms: item.ms })
+                ids.push(id)
+                let song = s.lib.songs.get(id)
+                if missing.len() < 50 && (song.name.is_empty() || song.cover.is_empty()) && !missing.contains(item.uri) { missing.push(item.uri.clone()) }
+            }
+            if s.queue.context != ids {
+                s.queue.context = []
+                s.queue.rest = []
+                s.queue.lengthen(ids)
+                if !missing.is_empty() { s.asks.push(.QueueInfo(missing)) }
+            }
+        }
         .Followed(k) => {
             // The next song has begun by itself. Should the queue have changed in that very moment, the right one is started.
             if k != s.playing && !(if s.ready is .Some((r, _)) { r == k } else { false }) { s.skip(false, mut cmds) } else if s.ready is .Some((ticket, _)) && ticket == k {

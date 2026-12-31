@@ -23,7 +23,7 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
                 draw_vein(mut v, look, s, s.w)
                 v.row("deeds", ui.Box { h: px(72.0), align: .Center, pad: ui.Insets { left: 30.0, top: 0.0, right: 30.0, bottom: 8.0 } }) { v =>
                     v.row("left", ui.Box { gap: 4.0, align: .Center }) { v =>
-                        if s.song_now() is .Some(song) { v.text_box("time", "${clock(s.play.at_ms)} / ${clock(song.ms)}", px(126.0), px(21.0), v.style(type_of(14.0, DIGITS, 0xccc5e2))) }
+                        if s.song_now() is .Some(song) { v.text_box("time", "${clock(s.play.at_ms)} / ${clock(song.ms)}", px(126.0), px(21.0), v.style(type_of(14.0, DIGITS, 0xcbd1d7))) }
                     }
                     draw_transport(mut v, look, s, 46.0)
                     v.row("right", ui.Box { gap: 6.0, align: .Center, justify: .End }) { v =>
@@ -59,10 +59,10 @@ fn draw_album_stage(mut v: ui.View<Msg>, look: Look, s: State) {
     let url = first_of(song.cover)
     let wash = look.covers.square(url, 5, 0)
     let art = look.covers.square(url, 640, look.covers.side(true))
-    let hue = ink(look.covers.tint(url) ?? 0x503c79)
-    v.rect("base", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: hue, to: ink(0x191523), vertical: false }) }) })
+    let hue = ink(look.covers.tint(url) ?? 0x46494d)
+    v.rect("base", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: hue, to: ink(0x181a1d), vertical: false }) }) })
     if !wash.is_none() { v.image("wash", ui.Size { w: s.w, h: s.h }, wash) }
-    v.rect("veil", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x09091a, 0.39), to: ink(0x080819, 0.78), vertical: true }) }) })
+    v.rect("veil", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x070809, 0.39), to: ink(0x070809, 0.78), vertical: true }) }) })
     let words = s.show_lyrics()
     let h = std.f32.max(100.0, s.h - 108.0)
     let edge = s.w * 0.065
@@ -72,7 +72,7 @@ fn draw_album_stage(mut v: ui.View<Msg>, look: Look, s: State) {
     let radius = side * 0.039
     v.row("album", ui.Box { h: px(h), gap: gap_w, align: .Center, justify: .Center, pad: ui.Insets.xy(edge, 0.0) }) { v =>
         v.col("record", ui.Box { w: px(side), h: .Fill, justify: .Center }) { v =>
-            v.stack("sleeve", ui.Box { w: px(side), h: px(side), style: v.style(ui.Style { radius, bg: .Some(ink(0x191a37)), shadow_blur: 36.0, shadow_dy: 16.0, shadow_alpha: 0.45 }) }) { v =>
+            v.stack("sleeve", ui.Box { w: px(side), h: px(side), style: v.style(ui.Style { radius, bg: .Some(ink(0x181a1d)), shadow_blur: 36.0, shadow_dy: 16.0, shadow_alpha: 0.45 }) }) { v =>
                 if art.is_none() { cover(mut v, look, "fallback", song.cover, song.album, side, radius) } else {
                     v.stack("cut", ui.Box { h: .Fill, style: v.style(ui.Style { radius, clip_children: true }) }) { v =>
                         v.image("cover", ui.Size { w: side, h: side }, art)
@@ -82,7 +82,7 @@ fn draw_album_stage(mut v: ui.View<Msg>, look: Look, s: State) {
             gap(mut v, "space", std.f32.min(22.0, side * 0.05))
             let title = std.f32.clamp(side * 0.062, 16.0, 32.0)
             line(mut v, "title", song.name, .Fill, type_of(title, BOLD, 0xffffff))
-            line(mut v, "artist", song.by, .Fill, type_of(title * 0.78, MEDIUM, 0xe3def6))
+            line(mut v, "artist", song.by, .Fill, type_of(title * 0.78, MEDIUM, 0xdce0e4))
         }
         if words {
             let text_h = h * 0.85

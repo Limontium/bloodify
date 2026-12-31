@@ -31,15 +31,15 @@ fn ink(rgb: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(rgb, a) }
 /// White as thin as it looks: colours are blended as light, where a tenth of white is a third of the way up to it.
 fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, a * a) }
 
-/// Nearly black, a little warm.
-const BACK: u32 = 0x090918
-const RAISED: u32 = 0x15162e
-const TEXT: u32 = 0xf5f2ff
-const DIM: u32 = 0xb6aecf
-const FAINT: u32 = 0x8e89ad
+/// Graphite surfaces and silver controls.
+const BACK: u32 = 0x070809
+const RAISED: u32 = 0x181a1d
+const TEXT: u32 = 0xf4f6f8
+const DIM: u32 = 0xb3b8bf
+const FAINT: u32 = 0x8f969f
 /// Blood: what is chosen, what plays, what is loved. Nothing else.
-const BLOOD: u32 = 0x7054de
-const BRIGHT: u32 = 0xb19aff
+const BLOOD: u32 = 0xcbd1d7
+const BRIGHT: u32 = 0xf4f6f8
 
 /// What `draw` reads besides the state: pictures that have been loaded. Where the song is stands in the state alone: a click
 /// changes it and is drawn in the same breath.
@@ -677,12 +677,12 @@ fn switch(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, lit: L
 
 /// A pill with words in it.
 fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: bool, move msg: Msg) {
-    let fg = if strong { 0xffffffu32 } else { TEXT }
+    let fg = if strong { BACK } else { TEXT }
     let st = v.style(ui.Style {
         corners: .Capsule
         bg: .Some(if strong { ink(BLOOD) } else { white(0.09) })
         hover_bg: .Some(if strong { ink(BRIGHT) } else { white(0.15) })
-        pressed_bg: .Some(if strong { ink(0x7456d5) } else { white(0.2) })
+        pressed_bg: .Some(if strong { ink(0xa8aeb5) } else { white(0.2) })
     })
     v.row(key, ui.Box { w: .Hug, h: px(36.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0), style: st }) { v =>
         v.on_click(msg)
@@ -694,7 +694,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: boo
 /// A picture with round corners, or what stands for one that is missing or on its way.
 fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f32, radius: f32) {
     if url == LIKED {
-        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(BRIGHT), to: ink(0x26206d), vertical: true }) }) }) { v =>
+        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(BRIGHT), to: ink(0x303338), vertical: true }) }) }) { v =>
             v.decorative()
             sign(mut v, look, "h", "heart", size, size * 0.42, 0xffffff, true)
         }
@@ -710,7 +710,7 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
         return
     }
     let c = look.covers.get(url, size > 64.0)
-    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(0x1b1c3c)) })
+    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(0x212428)) })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
         v.decorative()
         if !c.is_none() {
@@ -719,8 +719,8 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
             // Its own first letter on a red of its own.
             let n: u64 = 7
             for i in 0..name.len() { n = (n * 31 + name.byte(i).to_u64()) % 997 }
-            let deep = [0x362986u32, 0x463bac, 0x211f5b, 0x5841bb, 0x322768, 0x192054][n % 6]
-            let lit = [0x5269ecu32, 0xb775ed, 0x4e42ba, 0xdf88c8, 0x6955c6, 0x453598][n / 6 % 6]
+            let deep = [0x303338u32, 0x46494d, 0x212428, 0x46494d, 0x303338, 0x181a1d][n % 6]
+            let lit = [0x8f969fu32, 0xcbd1d7, 0x8f969f, 0xdce0e4, 0xa8aeb5, 0x46494d][n / 6 % 6]
             v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(lit), to: ink(deep), vertical: true }) }) })
             if size >= 32.0 {
                 let end = name.floor_char_boundary(std.num.min(4, name.len()))
