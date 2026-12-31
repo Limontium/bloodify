@@ -361,11 +361,11 @@ static int g_lock_fd = -1;
 static pid_t g_lock_pid = -1;
 static pthread_mutex_t g_lock_mu = PTHREAD_MUTEX_INITIALIZER;
 
-// Another Bloodify runs already, perhaps with its window put away: that one comes to the front.
+// Another Yummysic runs already, perhaps with its window put away: that one comes to the front.
 static void raise_other(void) {
     GDBusConnection *conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
     if (!conn) return;
-    GVariant *v = g_dbus_connection_call_sync(conn, "org.mpris.MediaPlayer2.bloodify", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise", NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
+    GVariant *v = g_dbus_connection_call_sync(conn, "org.mpris.MediaPlayer2.yummysic", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise", NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
     if (v) g_variant_unref(v);
     g_object_unref(conn);
 }
@@ -863,8 +863,8 @@ static GVariant *mpris_root_get_prop(GDBusConnection *conn, const gchar *sender,
     if (g_strcmp0(prop, "CanQuit") == 0) return g_variant_new_boolean(TRUE);
     if (g_strcmp0(prop, "CanRaise") == 0) return g_variant_new_boolean(TRUE);
     if (g_strcmp0(prop, "HasTrackList") == 0) return g_variant_new_boolean(FALSE);
-    if (g_strcmp0(prop, "Identity") == 0) return g_variant_new_string("Bloodify");
-    if (g_strcmp0(prop, "DesktopEntry") == 0) return g_variant_new_string("bloodify");
+    if (g_strcmp0(prop, "Identity") == 0) return g_variant_new_string("Yummysic");
+    if (g_strcmp0(prop, "DesktopEntry") == 0) return g_variant_new_string("yummysic");
     if (g_strcmp0(prop, "SupportedUriSchemes") == 0) {
         const gchar *schemes[] = { "spotify", NULL };
         return g_variant_new_strv(schemes, 1);
@@ -1031,7 +1031,7 @@ static _Atomic bool g_tray = false;
 static _Atomic uint32_t g_tray_turn = 1;
 
 // The app's icon without the empty edge around it: 64 x 64 dots of alpha, red, green, blue. Made in this folder with
-// ffmpeg -i bloodify.png -vf crop=412:412:50:50,scale=64:64:flags=lanczos -pix_fmt argb -f rawvideo tray.argb.inc
+// ffmpeg -i yummysic-tray-64.png -pix_fmt argb -f rawvideo tray.argb.inc
 static const uint8_t g_tray_dots[] = {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
@@ -1060,7 +1060,7 @@ static GVariant *tray_line(int32_t id) {
     int32_t state = g_now.state;
     pthread_mutex_unlock(&g_now_mu);
     const char *label = what == 1 ? (state == 1 ? "Pause" : "Play") : what == 2 ? "Next Song" : what == 3 ? "Previous Song"
-        : what == TRAY_QUIT ? "Quit" : atomic_load(&g_visible) ? "Hide Bloodify" : "Show Bloodify";
+        : what == TRAY_QUIT ? "Quit" : atomic_load(&g_visible) ? "Hide Yummysic" : "Show Yummysic";
     g_variant_builder_add(&b, "{sv}", "label", g_variant_new_string(label));
     g_variant_builder_add(&b, "{sv}", "enabled", g_variant_new_boolean(what > 3 || state != 0));
     return g_variant_builder_end(&b);
@@ -1137,8 +1137,8 @@ static GVariant *tray_get_prop(GDBusConnection *conn, const gchar *sender, const
         return g_variant_new_strv(NULL, 0);
     }
     if (!g_strcmp0(prop, "Category")) return g_variant_new_string("ApplicationStatus");
-    if (!g_strcmp0(prop, "Id")) return g_variant_new_string("bloodify");
-    if (!g_strcmp0(prop, "Title")) return g_variant_new_string("Bloodify");
+    if (!g_strcmp0(prop, "Id")) return g_variant_new_string("yummysic");
+    if (!g_strcmp0(prop, "Title")) return g_variant_new_string("Yummysic");
     if (!g_strcmp0(prop, "Status")) return g_variant_new_string("Active");
     if (!g_strcmp0(prop, "WindowId")) return g_variant_new_int32(0);
     if (!g_strcmp0(prop, "IconPixmap")) return tray_picture();
@@ -1146,7 +1146,7 @@ static GVariant *tray_get_prop(GDBusConnection *conn, const gchar *sender, const
     if (!g_strcmp0(prop, "Menu")) return g_variant_new_object_path("/MenuBar");
     if (!g_strcmp0(prop, "ToolTip")) {
         pthread_mutex_lock(&g_now_mu);
-        gchar *name = g_utf8_make_valid(g_now.state && g_now.name[0] ? g_now.name : "Bloodify", -1), *by = g_utf8_make_valid(g_now.state ? g_now.by : "", -1);
+        gchar *name = g_utf8_make_valid(g_now.state && g_now.name[0] ? g_now.name : "Yummysic", -1), *by = g_utf8_make_valid(g_now.state ? g_now.by : "", -1);
         pthread_mutex_unlock(&g_now_mu);
         GVariant *v = g_variant_new("(sa(iiay)ss)", "", NULL, name, by);
         g_free(name);
@@ -1241,7 +1241,7 @@ static void *mpris_thread(void *arg) {
     }
 
     guint owner_id = g_bus_own_name_on_connection(
-        conn, "org.mpris.MediaPlayer2.bloodify", G_BUS_NAME_OWNER_FLAGS_NONE,
+        conn, "org.mpris.MediaPlayer2.yummysic", G_BUS_NAME_OWNER_FLAGS_NONE,
         NULL, NULL, NULL, NULL);
 
     pthread_mutex_lock(&g_mpris_mu);
@@ -1362,7 +1362,7 @@ void bl_details(const uint8_t *why, uint64_t n) {
     memset(&u, 0, sizeof(u));
     (void)uname(&u);
 
-    int hdr = snprintf(out, sizeof(out), "Bloodify, Linux (%s %s %s)\n", u.sysname, u.release, u.machine);
+    int hdr = snprintf(out, sizeof(out), "Yummysic, Linux (%s %s %s)\n", u.sysname, u.release, u.machine);
     if (hdr > 0) off = (size_t)hdr < sizeof(out) ? (size_t)hdr : sizeof(out) - 1;
 
     if (why && n > 0 && off + 1 < sizeof(out)) {
@@ -1394,7 +1394,7 @@ void bl_details(const uint8_t *why, uint64_t n) {
     bl_copy((const uint8_t *)out, (uint64_t)off);
 }
 
-// Resolves directory containing `fonts/` beside `/proc/self/exe` or in `../share/bloodify/`.
+// Resolves directory containing `fonts/` beside `/proc/self/exe` or in `../share/yummysic/`.
 uint64_t bl_resources(uint8_t *out, uint64_t room) {
     if (!out || room == 0) return 0;
     char exe[PATH_MAX];
@@ -1418,8 +1418,8 @@ uint64_t bl_resources(uint8_t *out, uint64_t room) {
     if (snprintf(probe, sizeof(probe), "%s/fonts", exe) < (int)sizeof(probe) && is_dir(probe)) {
         chosen = exe;
     }
-    // 2. `<exe_dir>/../share/bloodify/fonts`.
-    if (!chosen && snprintf(cand, sizeof(cand), "%s/../share/bloodify", exe) < (int)sizeof(cand)) {
+    // 2. `<exe_dir>/../share/yummysic/fonts`.
+    if (!chosen && snprintf(cand, sizeof(cand), "%s/../share/yummysic", exe) < (int)sizeof(cand)) {
         if (snprintf(probe, sizeof(probe), "%s/fonts", cand) < (int)sizeof(probe) && is_dir(probe)) {
             if (realpath(cand, resolved)) {
                 chosen = resolved;

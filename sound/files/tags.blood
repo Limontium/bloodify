@@ -24,9 +24,14 @@ pub struct Cover {
     pub bytes: Vec<u8>
 }
 
+/// Byte offset into the cleaned UTF-8 line, including an optional end marker.
+@derive(std.Eq, Show)
+pub struct Cue { pub ms: u64, pub byte_at: u64 }
+
 /// One line of lyrics and when it is sung.
 @derive(std.Eq, Show)
 pub struct Line {
+    pub cues: Vec<Cue> = []
     pub ms: u64
     pub text: str
 }
@@ -147,10 +152,38 @@ pub fn parse_lrc(text: str) -> Vec<Line> {
             times.push(ms)
             rest = rest[end + 1..]
         }
-        for ms in times { out.push(Line { ms, text: rest.trim() }) }
+        if times.is_empty() { continue }
+        let line = enhanced_line(rest.trim(), times[0])
+        for ms in times {
+            out.push(Line { ms, text: line.text.clone(), cues: [Cue { ms: ms + (c.ms - times[0]), byte_at: c.byte_at } for c in line.cues] })
+        }
     }
     out.sort_by { a, b => a.ms.cmp(b.ms) }
     out
+}
+
+priv fn enhanced_line(text: str, start: u64) -> Line {
+    let l = Line { ms: start, text: "" }
+    let valid = true
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.next_grapheme(at)
+        if text.byte(at) == '<' {
+            let end = at + 1
+            while end < text.len() && end - at <= 20 && text.byte(end) != '>' { end += 1 }
+            if end < text.len() && text.byte(end) == '>' && lrc_time(text[at + 1..end]) is .Some(ms) {
+                let n = l.cues.len()
+                if ms < start || (n > 0 && ms <= l.cues[n - 1].ms) { valid = false }
+                l.cues.push(Cue { ms, byte_at: l.text.len() })
+                at = end + 1
+                continue
+            }
+        }
+        l.text.push(text[at..next])
+        at = next
+    }
+    if !valid { l.cues = [] }
+    l
 }
 
 /// `mm:ss`, `mm:ss.x`, `.xx` or `.xxx`

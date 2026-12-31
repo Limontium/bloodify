@@ -54,40 +54,17 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     }
 }
 
-fn drop_ink(y: f32) -> ui.Color { mix(ink(BRIGHT), ink(0x8a0a1e), std.f32.clamp(y, 0.0, 1.0)) }
-
-/// A drop with the sign for playing cut out of it.
-/// A circle whose top is drawn out to a point; `part` goes once round it.
-priv fn drop_edge(size: f32, part: f32) -> ui.canvas.Pt {
-    let t = part * 6.2831853
-    let up = (1.0 + t.cos()) * 0.5
-    let r = size * 0.33
-    ui.canvas.Pt.new(size * 0.5 + t.sin() * r * (1.0 - up * up * 0.72), size * 0.62 - t.cos() * r - up * up * up * size * 0.25)
-}
-
-fn draw_drop(mut v: ui.View<Msg>, key: str, size: f32) {
-    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
-        // Outline points joined to the middle; the canvas only knows triangles, each with a soft edge. So each one covers its
-        // neighbour's edge, or there would be a line between them.
-        let n: u64 = 100 // it takes some 127 in all
-        let mid = ui.canvas.Pt.new(size * 0.5, size * 0.6)
-        for i in 0..n {
-            let a = drop_edge(size, i.to_f32() / n.to_f32())
-            let c2 = drop_edge(size, (i + 2).to_f32() / n.to_f32())
-            c.tri(mid, a, c2, drop_ink(mid.y / size), drop_ink(a.y / size), drop_ink(c2.y / size), 0)
-        }
-        let k = size * 0.13
-        // Its weight stands in the middle, not its box.
-        c.tri_solid(ui.canvas.Pt.new(mid.x - k * 0.6, mid.y - k), ui.canvas.Pt.new(mid.x + k * 1.2, mid.y), ui.canvas.Pt.new(mid.x - k * 0.6, mid.y + k), ink(0xffffff), 0)
-    }
+fn player_logo(mut w: ui.Window, path: str) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs } {
+    let img = try { image.decode(std.sys.Fs.read(path)?, image.Caps.default())? } catch { _ => return ui.ImageId.none() }
+    w.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64())
 }
 
 fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x3a0711), to: ink(BACK), vertical: true }) }) })
+    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x201d5c), to: ink(BACK), vertical: true }) }) })
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
-        draw_drop(mut v, "drop", 132.0)
+        if !look.logo.is_none() { v.image("logo", ui.Size { w: 132.0, h: 132.0 }, look.logo) }
         gap(mut v, "g", 22.0)
-        v.text("t", "Bloodify", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
+        v.text("t", "Yummysic", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
         gap(mut v, "g1", 10.0)
         let waiting = s.who is .Waiting
         v.text("a", if !s.no_entry.is_empty() { s.no_entry } else if waiting { "Say yes on Spotify's page in your browser" } else { "Sign in to get your music" }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { BRIGHT })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
@@ -144,7 +121,6 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(ch('a'), none, .AdderNow)
     v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
     if s.stage {
-        v.key(ch('n'), none, .NextLook(true))
         v.key(ch('o'), none, .StageSettings)
         return
     }

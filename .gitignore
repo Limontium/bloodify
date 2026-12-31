@@ -11,3 +11,6 @@
 vault
 state.json
 library.json
+
+# Local Graphify index and interactive report
+/graphify-out/

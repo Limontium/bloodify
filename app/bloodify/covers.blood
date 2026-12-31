@@ -19,7 +19,7 @@ pub fn first_of(url: str) -> str { if url.starts_with(MOSAIC) { parts(url)[0].cl
 pub struct Cover {
     pub image: ui.ImageId
     /// Its strongest colour, for the light behind a page, and what visuals ask of it.
-    pub tint: u32 = 0x3a1a1e
+    pub tint: u32 = 0x23235c
     pub tokens: Vec<shader.Setting> = []
     /// The frame it was last drawn in.
     priv used: std.cell.Cell<u64>
@@ -64,14 +64,19 @@ pub fn Covers.close(move c: Covers) {
 
 /// The picture, or none; one that is missing is wanted from now on. The other size stands in for it until then.
 pub fn Covers.get(c: Covers, url: str, big: bool) -> ui.ImageId {
+    c.square(url, c.side(big), c.side(!big))
+}
+
+/// Extra sizes for the album layout share the usual request queue and eviction policy.
+pub fn Covers.square(c: Covers, url: str, side: u32, fallback: u32) -> ui.ImageId {
     if url.is_empty() { return ui.ImageId.none() }
-    let key = Want { url: url.clone(), side: c.side(big) }
+    let key = Want { url: url.clone(), side }
     if c.all.get_view(key) is .Some(x) {
         x.used.set(c.frame)
         return x.image
     }
     if !c.asked.contains(key) { c.wanted.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
-    if c.all.get_view(Want { url: url.clone(), side: c.side(!big) }) is .Some(x) { return x.image }
+    if fallback != 0 && c.all.get_view(Want { url: url.clone(), side: fallback }) is .Some(x) { return x.image }
     ui.ImageId.none()
 }
 
@@ -197,5 +202,5 @@ pub fn tint_of(tokens: Vec<shader.Setting>) -> u32 {
             return n
         }
     }
-    0x4a0d18
+    0x262963
 }

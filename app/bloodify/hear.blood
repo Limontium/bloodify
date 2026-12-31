@@ -123,7 +123,24 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             if !early && s.find_only != "Songs" && (s.found_shelf() is .None) { s.find_only = "" }
             s.find_more()
         }
-        .Words { uri, words } => if s.words_of is .Some(k) && s.lib.songs.get(k).uri == uri { s.words = words }
+        .Words { uri, words } => if s.words_of is .Some(k) && s.lib.songs.get(k).uri == uri {
+            if s.original_words is .Some(_) { s.original_words = .Some(words) } else { s.words = words }
+        }
+        .BetterResult { ticket, words, reason } => if s.looking && ticket == s.lookup_ticket && s.play.song == s.words_of {
+            s.looking = false
+            if words is .Timed(_) {
+                let uri = if s.song_now() is .Some(song) { song.uri.clone() } else { "" }
+                if !uri.is_empty() { s.remember_source(uri, if s.lookup_qq { "qq" } else { "ttml" }) }
+                s.lookup_retry = false
+                s.original_words = .Some(std.mem.replace(mut s.words, words))
+                s.words_off = .None
+            } else if s.lookup_retry && s.auto_lyrics && s.lyric_sweep() {
+                s.request_source(!s.lookup_qq, false)
+            } else {
+                s.lookup_retry = false
+                s.lookup_error = reason
+            }
+        }
         .Credits { uri, lines, trouble } => if s.credits.uri == uri {
             s.credits.lines = lines
             s.credits.trouble = trouble

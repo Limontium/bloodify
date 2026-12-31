@@ -1,4 +1,4 @@
-/// Bloodify, put together: the window on this thread, the player, the library, the visuals, pictures and files on theirs.
+/// Yummysic, put together: the window on this thread, the player, the library, the visuals, pictures and files on theirs.
 namespace bloodify
 
 /// How it is run. The app itself uses the plain one; the others are for tests without a window or a sound.
@@ -34,34 +34,26 @@ priv fn usual_dirs() -> (str, str) needs { std.sys.Env } {
     ("${std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "$home/.local/share"}/bloodify", "${std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? "$home/.cache"}/bloodify")
 }
 
-struct Dirs { state: str, cache: str, visuals: str, covers: str, fonts: str, made_up: str }
+struct Dirs { state: str, cache: str, covers: str, fonts: str, made_up: str }
 
 priv fn dirs(m: Mode) -> Dirs needs { std.sys.Env, std.sys.Fs, DesktopWindow } {
     let (state, cache) = if m.home.is_empty() { usual_dirs() } else { (m.home.clone(), "${m.home}/cache") }
     let b: [u8; 1024] = [0; 1024]
     let n = DesktopWindow.resources(mut b)
     let res = std.text.from_utf8_lossy(b[0..n])
-    let d = Dirs { visuals: "$state/Visuals", covers: "$cache/covers", fonts: if res.is_empty() { "app/bloodify/fonts" } else { "$res/fonts" }, made_up: "app/bloodify/pretend/covers", state, cache }
-    for x in [d.visuals.clone(), d.covers.clone()] { std.sys.Fs.make_dir_all(x) ?? {} }
+    let d = Dirs { covers: "$cache/covers", fonts: if res.is_empty() { "app/bloodify/fonts" } else { "$res/fonts" }, made_up: "app/bloodify/pretend/covers", state, cache }
+    for x in [d.state.clone(), d.covers.clone()] { std.sys.Fs.make_dir_all(x) ?? {} }
     d
 }
 
 /// Everything between the window and the other threads.
 struct Lines {
-    seen_frame: u64 = 0
     verse: u64 = 0
     hands: Hands
     /// How many orders Soloist was sent: they are counted apart, as some go to both.
     solo_nth: u64 = 0
     keeper: Keeper
     forgetter: Forgetter = Forgetter {}
-    /// What the visuals' thread was told last.
-    size: (u64, u64)
-    pulled: bool = false
-    look: str = ""
-    look_rev: u64 = 0
-    set: Vec<shader.Setting> = []
-    tokens_of: str = ""
     lights: bool = true
     pointer: bool = true
     busy: bool = false
@@ -96,14 +88,10 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     defer std.sync.Channel.release(move painted)
     let solo: std.sync.Channel<ToSolo> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move solo)
-    let screen: std.sync.Channel<ToScreen> = std.sync.Channel.unbounded()
-    defer std.sync.Channel.release(move screen)
     let now = std.sync.Mutex.new(Now {})
     defer { let _ = std.sync.Mutex.into_inner(move now) }
     let ring = std.sync.Mutex.new(Ring.new())
     defer { let _ = std.sync.Mutex.into_inner(move ring) }
-    let frame = std.sync.Mutex.new(Frame {})
-    defer { let _ = std.sync.Mutex.into_inner(move frame) }
     let out: u8 = 0
 
     scope {
@@ -119,21 +107,18 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
         let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { DesktopCalls.wake() } }
-        let t7 = fork { provide { visuals.linux.Gpu } { screen_on(d.visuals, screen, news, now, ring, frame) { DesktopCalls.wake() } } }
-
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, each)
+        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, solo, now, each)
 
         s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
         if !mode.quiet { DesktopWindow.leave() }
         let _ = deck.try_send(.Quit)
         let _ = library.try_send(.Quit)
-        let _ = screen.try_send(.Quit)
         let _ = solo.try_send(.Quit)
         std.sync.Channel.close(chores)
         std.sync.Channel.close(late)
@@ -142,7 +127,6 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let _ = t2.join()
         let _ = t3.join()
         let _ = t4.join()
-        let _ = t7.join()
         let _ = t5.join()
     }
     out
@@ -150,8 +134,8 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
-) -> u8 needs { DesktopCalls, DesktopWindow, visuals.linux.Gpu, ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+    painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, each: (u64, State) -> bool,
+) -> u8 needs { DesktopCalls, DesktopWindow, visuals.linux.Gpu, ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     let bare = mode.quiet && !mode.window
     DesktopWindow.before()
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
@@ -159,12 +143,10 @@ priv fn window_loop(
     let kind: Type = .SerifGeist
     let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
     defer look.close()
-    let l = Lines { hands: Hands.new(), keeper: Keeper.new(s), size: (0, 0), shown: (0, false, 0) }
+    let l = Lines { hands: Hands.new(), keeper: Keeper.new(s), shown: (0, false, 0) }
     let dressed = false
     let turns: u64 = 0
     let script: u64 = 0
-    let sheet: Vec<u8> = []
-    let shown = ui.ImageId.none()
     let told_time = false
     let owed = false
     let away = false
@@ -178,7 +160,6 @@ priv fn window_loop(
         followed = !followed && DesktopWindow.follow() != 0
         let live = if dressed && !bare { DesktopWindow.live() } else { 0 }
         if live == 2 { r.invalidate(ui.app.MAIN) }
-        l.pulled = live == 1
         if dressed && !bare {
             let (w, h) = (0.0f64, 0.0f64)
             DesktopWindow.size(mut w, mut h)
@@ -228,7 +209,7 @@ priv fn window_loop(
         let on_ = r.next(
             mut s,
             { s, mut sh =>
-                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window && !s.away } })
+                sh.window_with(ui.app.MAIN, "Yummysic", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window && !s.away } })
                 if s.tray && s.to_tray { sh.on_close(.PutAway) }
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
@@ -244,13 +225,14 @@ priv fn window_loop(
         turns += 1
         // Without a display or Vulkan it would try for ever.
         if !bare && !dressed && t - began > 15_000_000_000 {
-            std.sys.Stdio.eprintln("bloodify: no window. It needs Wayland or X11, a Vulkan driver and wgpu-native 29; app/bloodify/linux/README.md tells more.")
+            std.sys.Stdio.eprintln("yummysic: no window. It needs Wayland or X11, a Vulkan driver and wgpu-native 29; app/bloodify/linux/README.md tells more.")
             return 2
         }
         if !dressed && r.is_open(ui.app.MAIN) {
             dressed = true
             let _ = r.with_window(ui.app.MAIN) { mut w =>
                 set_type(mut w, kind, d.fonts)
+                look.logo = player_logo(mut w, "${d.fonts}/../yummysic.png")
                 set_scripts(mut w)
             }
             DesktopWindow.host(r.window_handle(ui.app.MAIN))
@@ -329,7 +311,7 @@ priv fn window_loop(
         }
 
         // The song's panel and the lyrics show the line that is sung.
-        let verse = if (s.right is .Now | .Lyrics) && s.words is .Timed(vs) && verse_at(vs, s.play.at_ms) is .Some(i) { i + 1 } else { 0 }
+        let verse = if (s.right is .Now | .Lyrics) && s.words is .Timed(vs) && verse_at(vs, s.lyric_clock(s.play.at_ms, false), if s.lyric_sweep() { 0 } else { 250 }) is .Some(i) { i + 1 } else { 0 }
         if verse != l.verse {
             l.verse = verse
             changed = true
@@ -379,12 +361,16 @@ priv fn window_loop(
         for w in std.mem.replace(mut s.wishes, []) {
             if mode.quiet && !(w is .WatchKey | .PasteKey) { continue }
             match w {
+                .LookupWords(q) => if !mode.pretend && s.looking && q.ticket == s.lookup_ticket && chores.try_send(.LookupWords(q.clone())) is .Err(_) {
+                    s.looking = false
+                    s.lookup_error = "Worker busy"
+                }
                 .Fullscreen => DesktopWindow.fullscreen()
                 .Copy(x) => DesktopWindow.copy_text(x)
                 .Folder => DesktopWindow.folder()
                 .DragWindow => DesktopWindow.drag(0)
                 .ZoomWindow => DesktopWindow.drag(1)
-                .Reveal(x) => DesktopWindow.reveal(if x.is_empty() { d.visuals } else { x })
+                .Reveal(x) => if !x.is_empty() { DesktopWindow.reveal(x) }
                 .Say(_) => {}
                 .Browse(url) => DesktopCalls.browse(url)
                 .WatchKey => DesktopWindow.key_watch()
@@ -401,34 +387,12 @@ priv fn window_loop(
                 .Details => DesktopWindow.details(if s.halt is .Some(h) { h.why } else { "" })
             }
         }
-        l.follow(mut s, look, screen, mode.quiet)
-
-        // The visual's newest picture
-        if s.stage {
-            let new = frame.with { mut f =>
-                if f.n != l.seen_frame && f.texture != 0 {
-                    if sheet.len() != f.w * f.h * 4 { sheet = Vec.filled(f.w * f.h * 4, 0) }
-                    if visuals.linux.Gpu.sheet_read(f.texture, mut sheet) == 1 { let _ = r.with_window(ui.app.MAIN) { mut w => shown = w.replace_image(shown, sheet, f.w, f.h) } }
-                    l.seen_frame = f.n
-                    true
-                } else { false }
-            }
-            if new {
-                look.visual = shown
-                changed = true
-            }
-        } else if !look.visual.is_none() {
-            // The window would hold on to the last picture, as large as itself.
-            look.visual = ui.ImageId.none()
-            sheet = []
-            let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(shown) }
-            shown = ui.ImageId.none()
-        }
+        if !mode.quiet { l.follow(s) }
 
         if s.play.on != l.busy && !bare {
             l.busy = s.play.on
             DesktopWindow.busy(if l.busy { 1 } else { 0 })
-            // Whoever began last plays: Bloodify inside Pi Roam pauses, and we do when it begins.
+            // Whoever began last plays: Yummysic inside Pi Roam pauses, and we do when it begins.
             if l.busy && !mode.quiet { DesktopWindow.playing() }
         }
         if !mode.quiet { l.tell_desktop(s, chores, t) }
@@ -464,8 +428,7 @@ priv fn window_loop(
             if mode.from_ms > 0 && base.0 == 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.from_ms { base = (std.sys.Clock.now(), DesktopWindow.cpu(), turns) }
             if mode.until_ms > 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.until_ms {
                 let _ = r.with_window(ui.app.MAIN) { mut w => if !mode.shot.is_empty() { let _ = w.screenshot(mode.shot) } }
-                let f = frame.with { mut f => f }
-                std.sys.Stdio.eprintln("song ${if s.song_now() is .Some(x) { x.name.clone() } else { "-" }} at ${s.play.at_ms} ms, on ${s.play.on}, started after ${s.took_ms} ms; $turns turns; pictures ${f.n}, ${f.w}x${f.h}, ${f.gpu_ms.to_f32()} ms; memory ${DesktopWindow.memory().to_u64()} MB, cpu ${(DesktopWindow.cpu() * 1000.0).to_u64()} ms; trouble: ${s.play.trouble} ${s.looks.trouble}")
+                std.sys.Stdio.eprintln("song ${if s.song_now() is .Some(x) { x.name.clone() } else { "-" }} at ${s.play.at_ms} ms, on ${s.play.on}, started after ${s.took_ms} ms; $turns turns; memory ${DesktopWindow.memory().to_u64()} MB, cpu ${(DesktopWindow.cpu() * 1000.0).to_u64()} ms; trouble: ${s.play.trouble}")
                 if base.0 != 0 {
                     let sec = (std.sys.Clock.now() - base.0).to_f64() / 1e9
                     std.sys.Stdio.eprintln("of one core: ${((DesktopWindow.cpu() - base.1) / sec * 100.0).to_f32()} %, ${((turns - base.2).to_f64() / sec).to_f32()} turns a second")
@@ -479,39 +442,12 @@ priv fn window_loop(
 }
 
 fn State.tick_ms(s: State) -> i64 {
-    // The visuals wake the window with each picture.
-    if !s.play.on || s.play.loading || s.stage { 0 } else { 250 }
+    if !s.play.on || s.play.loading { return 0 }
+    if s.lyric_sweep() && s.words is .Timed(_) { 33 } else { 250 }
 }
 
-/// Tells the visuals' thread what it needs to know when it changes.
-priv fn Lines.follow(mut l: Lines, mut s: State, look: Look, screen: std.sync.Channel<ToScreen>, quiet: bool) needs { DesktopWindow } {
-    // The visual keeps its pixels until the edge is let go.
-    let size: (u64, u64) = if s.stage && l.pulled && l.size.0 != 0 { l.size } else if s.stage { ((s.w * s.scale * s.zoom + 0.5).to_u64(), (s.h * s.scale * s.zoom + 0.5).to_u64()) } else { (0, 0) }
-    if size != l.size {
-        l.size = size
-        let _ = screen.try_send(if s.stage { .On { w: size.0, h: size.1, look: if s.looks.at < s.looks.all.len() { s.looks.all[s.looks.at].id.clone() } else { s.look_wanted.clone() } } } else { .Off })
-    }
-    if s.looks.at < s.looks.all.len() && s.looks.rev != l.look_rev {
-        l.look_rev = s.looks.rev
-        let id = s.looks.all[s.looks.at].id.clone()
-        let set = s.look_settings()
-        if id != l.look {
-            l.look = id.clone()
-            let _ = screen.try_send(.Pick(id))
-        }
-        if set.len() != l.set.len() || (for i in 0..set.len() { if set[i].name != l.set[i].name || set[i].value != l.set[i].value { break true } } else { false }) {
-            l.set = set.clone()
-            let _ = screen.try_send(.Set(set))
-        }
-    }
-    if s.song_now() is .Some(x) && l.tokens_of != x.cover {
-        let ts = look.covers.tokens(x.cover)
-        if !ts.is_empty() || x.cover.is_empty() {
-            l.tokens_of = x.cover.clone()
-            let _ = screen.try_send(.Tokens(ts))
-        }
-    }
-    if quiet { return }
+/// Keep the display awake while the visualizer controls are hidden.
+priv fn Lines.follow(mut l: Lines, s: State) needs { DesktopWindow } {
     let lights = !s.stage || s.awake
     if lights != l.lights {
         l.lights = lights

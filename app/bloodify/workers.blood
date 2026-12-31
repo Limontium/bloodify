@@ -6,10 +6,10 @@ pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens:
 pub enum Painted { Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this computer.
-pub enum Chore { Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { LookupWords(Lookup), Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
-pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, DesktopCalls } {
+pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, DesktopCalls } {
     let busy = false
     loop {
         // After a burst of pictures what they needed goes back to Linux.
@@ -22,6 +22,10 @@ pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.
                 .Paint(w) => {
                     let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => Painted.Missing(w.clone()) }
                     let _ = out.try_send(made)
+                }
+                .LookupWords(q) => {
+                    let (words, reason) = better_words(q)
+                    let _ = news.try_send(.BetterResult { ticket: q.ticket, words, reason })
                 }
                 .Files(x) => files(x, news)
                 .Rest => continue
@@ -95,7 +99,7 @@ priv fn files(m: ToFiles, news: std.sync.Channel<News>) needs { std.sys.Fs, std.
                 let words: Words = .Missing
                 if (try sound.read_tags(uri.replace("file:", ""))).ok() is .Some(t) {
                     let ls = if t.lines.is_empty() { sound.parse_lrc(t.lyrics) } else { t.lines }
-                    if !ls.is_empty() { words = .Timed([Verse { ms: l.ms, words: l.text.clone() } for l in ls]) } else if !t.lyrics.is_empty() { words = .Plain(t.lyrics.lines()) }
+                    if !ls.is_empty() { words = .Timed([Verse { ms: l.ms, words: l.text.clone(), cues: [WordCue { ms: c.ms, byte_at: c.byte_at } for c in l.cues] } for l in ls]) } else if !t.lyrics.is_empty() { words = .Plain(t.lyrics.lines()) }
                 }
                 let _ = news.try_send(.Words { uri: uri.clone(), words })
             }

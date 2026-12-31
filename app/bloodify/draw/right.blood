@@ -3,12 +3,49 @@ namespace bloodify
 
 fn draw_right(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.right_w() == 0.0 { return }
-    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x0e0a0b)), clip_children: true }) }) { v => match s.right {
+    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x0e0e22)), clip_children: true }) }) { v => match s.right {
         .Queue => draw_queue(mut v, look, s)
-        .Lyrics => draw_words(mut v, look, s, s.right_w(), s.main_h(), 23.0)
+        .Lyrics => if s.song_now() is .Some(song) && (s.words is .Timed(_) || song.uri.starts_with("spotify:track:")) {
+            let footer = if song.uri.starts_with("spotify:track:") { 84.0 } else { 48.0 }
+            let h = s.main_h() - footer
+            v.col("timed", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+                draw_words(mut v, look, s, s.right_w(), h, 23.0)
+            }
+            v.col("timing", ui.Box { h: px(footer), gap: 4.0, pad: ui.Insets.xy(12.0, 8.0), style: v.style(ui.Style { bg: .Some(white(0.04)) }) }) { v =>
+                draw_timing(mut v, s)
+            }
+        } else { draw_words(mut v, look, s, s.right_w(), s.main_h(), 23.0) }
         .Now => draw_now(mut v, look, s, s.right_w() - 40.0)
         .None => {}
     } }
+}
+
+/// Keep the URI on the click so a track change cannot adjust the next song.
+fn draw_timing(mut v: ui.View<Msg>, s: State) {
+    let .Some(song) = s.song_now() else {
+        line(mut v, "none", "Play a song first", .Fill, type_of(14.0, HALF, DIM))
+        return
+    }
+    if song.uri.starts_with("spotify:track:") {
+        let active = s.original_words is .Some(_)
+        v.row("source", ui.Box { h: px(32.0), align: .Center, gap: 6.0 }) { v =>
+            let status = if active { if s.lookup_qq { "QQ" } else { "Better Lyrics" } } else if s.looking { if s.lookup_qq { "Trying QQ…" } else { "Searching…" } } else { "Spotify" }
+            line(mut v, "name", status, .Fill, type_of(14.0, MEDIUM, DIM))
+            if !s.lookup_error.is_empty() { tip(mut v, s.lookup_error, v.hover_within(v.scope_id().child("name"))) }
+            pill_small(mut v, "auto", if s.auto_lyrics { "Auto on" } else { "Auto off" }, .ToggleAutoLyrics)
+            pill_small(mut v, "switch", if active { "Use Spotify" } else if s.looking { "Cancel" } else { "Better Lyrics" }, .Better { uri: song.uri.clone(), qq: false })
+            if !active && !s.looking {
+                pill_small(mut v, "qq", "QQ", .Better { uri: song.uri.clone(), qq: true })
+            }
+        }
+    }
+    let ms = s.lyric_offset()
+    v.row("sync", ui.Box { h: px(32.0), align: .Center, gap: 6.0 }) { v =>
+        line(mut v, "label", if ms > 0 { "+$ms ms" } else { "$ms ms" }, .Fill, type_of(14.0, DIGITS, TEXT))
+        pill_small(mut v, "less", "−100", .LyricShift { uri: song.uri.clone(), ms: ms - 100 })
+        pill_small(mut v, "more", "+100", .LyricShift { uri: song.uri.clone(), ms: ms + 100 })
+        pill_small(mut v, "reset", "Reset", .LyricShift { uri: song.uri.clone(), ms: 0 })
+    }
 }
 
 /// The song that plays: where it comes from, its picture, its words as they are sung, what follows.
@@ -24,7 +61,7 @@ fn draw_now(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             v.space()
             icon(mut v, s.way(), "x", "xmark", "Close the panel", 32.0, 12.0, DIM, .Show(.Now))
         }
-        v.stack("art", ui.Box { w: px(w), h: px(w), style: v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x120d0e)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.45 }) }) { v => cover(mut v, look, "c", song.cover, song.album, w, 10.0) }
+        v.stack("art", ui.Box { w: px(w), h: px(w), style: v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x10132a)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.45 }) }) { v => cover(mut v, look, "c", song.cover, song.album, w, 10.0) }
         gap(mut v, "g1", 14.0)
         v.row("song", ui.Box { h: px(60.0), gap: 8.0, align: .Center }) { v =>
             v.col("w", ui.Box { gap: 0.0 }) { v =>
@@ -70,10 +107,10 @@ fn draw_now(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 
 /// Three lines of the words, the one that is sung first, on the cover's colour. A press opens them all.
 fn draw_glimpse(mut v: ui.View<Msg>, look: Look, s: State, vs: Vec<Verse>, song: Song, w: f32) {
-    let light = if look.covers.tint(song.cover) is .Some(t) { ink(t) } else { ink(0x6a1020) }
+    let light = if look.covers.tint(song.cover) is .Some(t) { ink(t) } else { ink(0x473493) }
     let at = verse_at(vs, s.play.at_ms) ?? 0
-    let deep = mix(ink(0x120a0c), light, 0.42)
-    v.col("words", ui.Box { w: px(w), h: px(178.0), gap: 6.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 10.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(deep), hover_bg: .Some(mix(ink(0x120a0c), light, 0.5)), clip_children: true }) }) { v =>
+    let deep = mix(ink(0x10132a), light, 0.42)
+    v.col("words", ui.Box { w: px(w), h: px(178.0), gap: 6.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 10.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(deep), hover_bg: .Some(mix(ink(0x10132a), light, 0.5)), clip_children: true }) }) { v =>
         v.on_click(.Show(.Lyrics))
         line(mut v, "h", "Lyrics", .Fill, type_of(15.5, HALF, TEXT))
         for i in at..std.num.min(at + 3, vs.len()) {
@@ -165,12 +202,12 @@ fn draw_line(mut v: ui.View<Msg>, look: Look, s: State, e: Entry, y: f32, goal: 
 fn State.next_from(s: State) -> str { if s.queue.list_name().is_empty() { "Next" } else { "Next from ${s.queue.list_name()}" } }
 
 /// The line that is sung at `ms`.
-pub fn verse_at(vs: Vec<Verse>, ms: u64) -> Option<u64> {
+pub fn verse_at(vs: Vec<Verse>, ms: u64, ahead: u64 = 250) -> Option<u64> {
     let lo: u64 = 0
     let hi = vs.len()
     while lo < hi {
         let m = (lo + hi) / 2
-        if vs[m].ms <= ms + 250 { lo = m + 1 } else { hi = m }
+        if vs[m].ms <= ms + ahead { lo = m + 1 } else { hi = m }
     }
     if lo == 0 { .None } else { .Some(lo - 1) }
 }
@@ -183,7 +220,7 @@ fn draw_words(mut v: ui.View<Msg>, look: Look, s: State, w: f32, h: f32, size: f
         .Missing => "No words for this song"
         .Plain(ls) => {
             v.scroll("words", ui.Box { h: .Fill, gap: size * 0.4, pad: ui.Insets { left: size, top: size * 2.0, right: size, bottom: size * 4.0 } }) { v =>
-                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(ls[i], type_of(size * 0.8, HALF, 0xd9cfd0)))) }
+                for i in 0..ls.len() { v.item_styled(i, ls[i], v.style(set_in(ls[i], type_of(size * 0.8, HALF, 0xded8f4)))) }
             }
             return
         }
@@ -214,8 +251,11 @@ fn lay_verses(mut v: ui.View<Msg>, vs: Vec<Verse>, w: f32, size: f32) -> Laid {
 }
 
 fn draw_verses(mut v: ui.View<Msg>, s: State, vs: Vec<Verse>, w: f32, h: f32, size: f32) {
-    let now = verse_at(vs, s.play.at_ms)
+    let sweep = s.lyric_sweep()
+    let ms = s.lyric_clock(s.play.at_ms, false)
+    let now = verse_at(vs, ms, if sweep { 0 } else { 250 })
     let l = lay_verses(mut v, vs, w - size * 2.2, size)
+    let fill: Option<f32> = if sweep && now is .Some(i) { timed_fill(mut v, vs, i, ms, l.rows[i], size) } else { .None }
     let n = vs.len()
     // The middle of the sung line stands a little above the panel's middle.
     let lead = h * 0.42
@@ -223,6 +263,8 @@ fn draw_verses(mut v: ui.View<Msg>, s: State, vs: Vec<Verse>, w: f32, h: f32, si
     let last = if n > 0 { l.tops[n - 1] } else { 0.0 }
     let glide = v.spring("verse", s.words_off ?? sung, ui.motion.SETTLE)
     let off = std.f32.clamp(if s.words_off is .Some(x) { x } else { glide }, 0.0, last)
+    // A wrapped verse counts as one step, regardless of its rendered height.
+    let focus = v.spring("focus", (now ?? 0).to_f32(), ui.motion.SETTLE)
     // The lines that show; above the first and below the last there is air, so that these can be sung in the middle too.
     let first: u64 = 0
     while first + 1 < n && lead + l.tops[first + 1] - off <= 0.0 { first += 1 }
@@ -233,7 +275,7 @@ fn draw_verses(mut v: ui.View<Msg>, s: State, vs: Vec<Verse>, w: f32, h: f32, si
     v.stack("verses", ui.Box { h: .Fill }) { v =>
         v.list("in", ui.Box { h: .Fill }, at) { v =>
             for b in from..end + 1 {
-                if b == 0 { v.spacer("lead", .Fill, px(lead)) } else { draw_verse(mut v, l, b - 1, now, size) }
+                if b == 0 { v.spacer("lead", .Fill, px(lead)) } else { draw_verse(mut v, l, b - 1, now, size, fill, if sweep && s.words_off is .None { std.f32.max(focus, 0.0) } else { -1.0 }) }
             }
         }
         v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.WordsScroll { by: dy, from: off, last }) } else { .Pass } }
@@ -243,14 +285,85 @@ fn draw_verses(mut v: ui.View<Msg>, s: State, vs: Vec<Verse>, w: f32, h: f32, si
     }
 }
 
-fn draw_verse(mut v: ui.View<Msg>, l: Laid, i: u64, now: Option<u64>, size: f32) {
+/// Line timestamps only give us an estimate. Keep the usual highlight when
+/// there is no following boundary or a long instrumental break.
+fn lyric_fill(vs: Vec<Verse>, i: u64, ms: u64) -> Option<f32> {
+    if i >= vs.len() || vs[i].words.is_empty() { return .None }
+    let start = vs[i].ms
+    let end = line_end(vs, i)
+    if end <= start || end - start > 12000 { return .None }
+    if ms <= start { return .Some(0.0) }
+    .Some(std.f32.min(1.0, (ms - start).to_f32() / (end - start).to_f32()))
+}
+
+// Follow the animated position across line changes. Only the active line
+// snaps into focus. Both neighbours settle at the flat end of the curve.
+fn verse_radius(size: f32, index: u64, current: u64, focus: f32) -> f32 {
+    if focus < 0.0 || index == current { return 0.0 }
+    let delta = index.to_f32() - focus
+    let t = std.f32.clamp((delta.abs() - 1.0) / 3.0, 0.0, 1.0)
+    let limit = if delta > 0.0 { std.f32.min(size * 0.19, 6.8) } else { std.f32.min(size * 0.12, 4.0) }
+    limit * t * t * (3.0 - 2.0 * t)
+}
+
+// Rotate symmetric sample pairs around the glyphs. A regular grid creates
+// visible doubles at large radii. Fade the samples in below one pixel.
+fn soft_row(mut v: ui.View<Msg>, text: str, font: ui.Font, row: f32, radius: f32, opacity: f32) {
+    let spread = std.f32.min(radius, 1.0)
+    let x: f32 = 1.0
+    let y: f32 = 0.0
+    for j in 0u64..25 {
+        let ring = ((j + 1) / 2).to_f32() / 12.0
+        if j % 2 == 1 {
+            let prev = x
+            x = 0.362375 * x - 0.932032 * y
+            y = 0.932032 * prev + 0.362375 * y
+        }
+        let offset = radius * std.f32.sqrt(ring) * (if j % 2 == 0 { 1.0 } else { -1.0 })
+        let weight = (1.0 - 0.7 * ring) / 15.9
+        let alpha = opacity * opacity * (weight * 1.08 * spread + (if j == 0 { 1.0 - spread } else { 0.0 }))
+        v.stack_at("sample", j, ui.Box { h: px(row + radius * 2.0), pad: ui.Insets { left: radius + x * offset, top: radius + y * offset, right: 0.0, bottom: 0.0 } }) { v =>
+            v.text_box("glyphs", text, .Fill, px(row), v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xffffff, alpha)), font }))
+        }
+    }
+}
+
+fn draw_verse(mut v: ui.View<Msg>, l: Laid, i: u64, now: Option<u64>, size: f32, fill: Option<f32>, focus: f32) {
     let at = now ?? 0
     let d = std.num.min(if i < at { at - i } else { i - at }, 6).to_f32()
-    let color = if now == .Some(i) { ink(0xffffff) } else { white(std.f32.max(0.66 - d * 0.07, 0.2)) }
+    let opacity = std.f32.max(0.66 - d * 0.07, 0.2)
+    let color = if now == .Some(i) { ink(0xffffff) } else { white(opacity) }
+    let r = verse_radius(size, i, at, focus)
+    let radius = if r < 0.04 { 0.0 } else { r }
     v.stack_at("verse", i, ui.Box { h: px(l.tops[i + 1] - l.tops[i]), pad: ui.Insets { left: size * 0.7, top: 0.0, right: size * 0.7, bottom: 0.0 } }) { v =>
-        v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: size * 0.4, top: l.air * 0.5, right: size * 0.4, bottom: 0.0 } }) { v =>
+        v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: size * 0.4 - radius, top: l.air * 0.5 - radius, right: size * 0.4 - radius, bottom: 0.0 } }) { v =>
             v.decorative()
-            for k in 0..l.rows[i].len() { v.row_ix(k, ui.Box { h: px(l.row) }) { v => v.text_box("t", l.rows[i][k], .Fill, px(l.row), v.style(ui.Style { color: .Some(color), font: font_of(l.rows[i][k], ui.Font.sized(size, BOLD)) })) } }
+            // Clip a second copy of the complete shaped row. Never split a UTF-8 glyph.
+            let sweep = now == .Some(i) && fill is .Some(_)
+            let widths: Vec<f32> = []
+            let total: f32 = 0.0
+            if sweep {
+                for row in l.rows[i] {
+                    let width = v.measure_text(row, font_of(row, ui.Font.sized(size, BOLD)))
+                    widths.push(width)
+                    total += width
+                }
+            }
+            let left = total * (fill ?? 0.0)
+            for k in 0..l.rows[i].len() {
+                let text = l.rows[i][k]
+                let font = font_of(text, ui.Font.sized(size, BOLD))
+                v.stack_at("row", k, ui.Box { h: px(l.row) }) { v =>
+                    if radius > 0.0 { soft_row(mut v, text, font, l.row, radius, opacity) }
+                    else { v.text_box("base", text, .Fill, px(l.row), v.style(ui.Style { color: .Some(if sweep { white(0.48) } else { color }), font })) }
+                    if sweep && left > 0.0 && widths[k] > 0.0 {
+                        v.stack("mask", ui.Box { w: px(std.f32.min(left, widths[k])), h: px(l.row), style: v.style(ui.Style { clip_children: true }) }) { v =>
+                            v.text_box("lit", text, px(widths[k] + 2.0), px(l.row), v.style(ui.Style { color: .Some(ink(0xffffff)), font }))
+                        }
+                    }
+                }
+                if sweep { left -= widths[k] }
+            }
         }
         // Only the line that is sung is lit: the one under the pointer gets a ground.
         unseen(mut v, "b", std.text.join(l.rows[i], " "), ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)) }, .WordsAt(i))
@@ -310,4 +423,50 @@ fn pieces(text: str) -> Vec<str> {
     }
     if !part.is_empty() { out.push(part) }
     out
+}
+
+fn line_end(vs: Vec<Verse>, i: u64) -> u64 {
+    let next = if i + 1 < vs.len() { vs[i + 1].ms } else { 0 }
+    let end = vs[i].end_ms
+    if end > vs[i].ms && (next == 0 || end < next) { end } else { next }
+}
+
+/// Map a byte boundary to distance across the wrapped rows. Spaces removed at
+/// line breaks consume no pixels. Measure only the two surrounding markers.
+fn cue_width(mut v: ui.View<Msg>, words: str, rows: Vec<str>, size: f32, boundary: u64) -> f32 {
+    let at: u64 = 0
+    let x: f32 = 0.0
+    for row in rows {
+        if row.is_empty() { continue }
+        while at < words.len() && words.byte(at) == ' ' && row.byte(0) != ' ' { at += 1 }
+        if boundary <= at { break }
+        let font = font_of(row, ui.Font.sized(size, BOLD))
+        if boundary - at < row.len() {
+            let stop: u64 = 0
+            while stop < boundary - at { stop = row.next_grapheme(stop) }
+            return x + v.measure_text(row[0..stop], font)
+        }
+        x += v.measure_text(row, font)
+        at += row.len()
+    }
+    x
+}
+
+fn timed_fill(mut v: ui.View<Msg>, vs: Vec<Verse>, i: u64, ms: u64, rows: Vec<str>, size: f32) -> Option<f32> {
+    let line = vs[i]
+    if line.cues.is_empty() || line.words.is_empty() { return lyric_fill(vs, i, ms) }
+    let a = WordCue { ms: line.ms, byte_at: 0 }
+    let b = WordCue { ms: line_end(vs, i), byte_at: line.words.len() }
+    for cue in line.cues {
+        if cue.ms < a.ms || cue.byte_at < a.byte_at || cue.byte_at > line.words.len() { return lyric_fill(vs, i, ms) }
+        if cue.ms > ms { b = cue.clone(); break }
+        a = cue.clone()
+    }
+    if a.byte_at == line.words.len() || b.ms <= a.ms { return .Some(1.0) }
+    let total = cue_width(mut v, line.words, rows, size, line.words.len())
+    if total <= 0.0 { return .None }
+    let left = cue_width(mut v, line.words, rows, size, a.byte_at)
+    let right = cue_width(mut v, line.words, rows, size, b.byte_at)
+    let fraction = if ms <= a.ms { 0.0 } else { std.f32.min(1.0, (ms - a.ms).to_f32() / (b.ms - a.ms).to_f32()) }
+    .Some((left + (right - left) * fraction) / total)
 }

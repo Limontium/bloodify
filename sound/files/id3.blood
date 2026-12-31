@@ -156,9 +156,11 @@ priv fn read_sylt(b: [u8], mut t: Tags) {
     let lines: Vec<Line> = []
     for p in pieces {
         if lines.is_empty() || !breaks || p.text.starts_with("\n") {
-            lines.push(Line { ms: p.ms, text: p.text.trim() })
+            lines.push(Line { ms: p.ms, text: if breaks { p.text.replace("\n", "") } else { p.text.trim() } })
         } else {
             let last = lines.len() - 1
+            let offset = lines[last].text.len()
+            lines[last].cues.push(Cue { ms: p.ms, byte_at: offset })
             lines[last].text.push(p.text)
         }
     }

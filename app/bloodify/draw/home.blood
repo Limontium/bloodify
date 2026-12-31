@@ -64,7 +64,7 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
                 v.on_key(.Enter, ui.Mods {}, .AskedPick)
             }
             if !q.is_empty() { icon(mut v, s.way(), "x", "xmark.circle.fill", "Clear", 28.0, 13.0, FAINT, .Query("")) } else if !s.asking && s.ask_w() > 200.0 {
-                word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa3989a))
+                word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa69fc2))
                 v.spacer("e", px(8.0), px(1.0))
             }
         }
@@ -146,7 +146,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         if s.tray {
             v.rect("l7", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
             v.row("tray", ui.Box { h: px(68.0), align: .Center }) { v =>
-                setting(mut v, "s", "Closing the window", if s.to_tray { "The music plays on, and the icon in the tray brings the window back" } else { "Ends Bloodify" })
+                setting(mut v, "s", "Closing the window", if s.to_tray { "The music plays on, and the icon in the tray brings the window back" } else { "Ends Yummysic" })
                 pill(mut v, "b", if s.to_tray { "End it instead" } else { "Keep playing" }, "", false, .ToTray)
             }
         }
@@ -157,13 +157,13 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l1", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("files", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", "Songs on this PC", "Bloodify looks in these folders, and in the folders inside them")
+            setting(mut v, "s", "Songs on this PC", "Yummysic looks in these folders, and in the folders inside them")
             pill(mut v, "b", "Add a folder", "", false, .AddFolder)
         }
         for i in 0..s.folders.len() {
             v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center }) { v =>
                 symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(BLOOD))
-                line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xc9bfc1))
+                line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xccc5e2))
                 icon(mut v, s.way(), "x", "xmark", "Remove the folder", 28.0, 11.0, DIM, .DropFolder(i))
             }
         }
@@ -172,11 +172,6 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             let mb = if s.kept is .Some(n) { "${count((n + 500_000) / 1_000_000)} MB now" } else { "looking" }
             setting(mut v, "s", "Kept songs", "Songs you heard stay on this PC, up to ${KEEP_SONGS / 1_000_000} MB: $mb")
             pill(mut v, "b", "Clear", "", false, .ClearSongs)
-        }
-        v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("own", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", "Your own visuals", "Files that end in .wgsl; they are read again as you save them")
-            pill(mut v, "b", "Open the folder", "", false, .OwnVisuals)
         }
         v.rect("l2", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         gap(mut v, "g1", 18.0)

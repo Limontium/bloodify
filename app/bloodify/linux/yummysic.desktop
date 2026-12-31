@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Yummysic
+Comment=Spotify player with equalizer and synchronized lyrics
+Exec=yummysic
+Icon=yummysic
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+StartupWMClass=yummysic

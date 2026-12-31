@@ -1,0 +1,12 @@
+/out/
+/.blood/
+/graphify-out/
+/refs/
+.env*
+*.pem
+*.p12
+*.cer
+vault
+state.json
+library.json
+place.json

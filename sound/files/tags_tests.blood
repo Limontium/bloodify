@@ -112,7 +112,7 @@ test "ID3 in its odder forms" {
     assert lines.lines == [Line { ms: 10, text: "one" }, Line { ms: 256, text: "two" }]
     assert lines.lyrics == "one\ntwo"
     let parts = tags_of(tag(3, 0, frame("SYLT", b"\x00eng\x02\x01\x00o\x00\x00\x00\x00\x0Ane\x00\x00\x00\x00\x14\ntwo\x00\x00\x00\x01\x00")))?
-    assert parts.lines == [Line { ms: 10, text: "one" }, Line { ms: 256, text: "two" }]
+    assert parts.lines == [Line { ms: 10, text: "one", cues: [Cue { ms: 20, byte_at: 1 }] }, Line { ms: 256, text: "two" }]
 }
 
 test "LRC" {
@@ -192,4 +192,13 @@ test "a length without a header is reckoned from the first frames" {
             assert (read_tags(path)?.seconds - 20.0).abs() < 0.5
         }
     }
+}
+
+test "enhanced LRC keeps UTF-8 boundaries and offsets repeated timestamps" {
+    let ls = parse_lrc("[00:01][00:05]<00:01.00>Раз <00:01.20>два<00:03.00>\n[00:08]a<00:09>b<00:08>c\n[00:12]x <tag>")
+    assert ls.len() == 4 && ls[0].text == "Раз два"
+    assert ls[0].cues.len() == 3 && ls[0].cues[1].byte_at == "Раз ".len()
+    assert ls[1].cues[1].ms == 5200 && ls[1].cues[2].ms == 7000
+    assert ls[2].text == "abc" && ls[2].cues.is_empty()
+    assert ls[3].text == "x <tag>"
 }

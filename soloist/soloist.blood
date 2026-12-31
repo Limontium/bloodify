@@ -7,7 +7,7 @@ pub struct Config {
     pub folder: str
     pub cache: str
     /// How it is called in Spotify's list of devices.
-    pub name: str = "Bloodify"
+    pub name: str = "Yummysic"
     /// What it starts with, 0 to 100.
     pub volume: u64 = 60
     /// It then plays at full level always and only says what the volume should be: for someone who takes its sound over.
@@ -266,7 +266,7 @@ priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
     give_key(program, data, key)?
     let args = [
         program, "--device-name", s.config.name.clone(), "--data-dir", data, "--cache-dir", s.config.cache.clone(), "--cache-size", "500",
-        "--ws", "127.0.0.1:0", "--initial-volume", "${std.num.min(s.config.volume, 100)}", "--integrator-name", "bloodify", "--verbose",
+        "--ws", "127.0.0.1:0", "--initial-volume", "${std.num.min(s.config.volume, 100)}", "--integrator-name", "yummysic", "--verbose",
     ]
     let words = [a.clone() for a in args]
     if s.config.passthrough { words.push("--volume-passthrough") }

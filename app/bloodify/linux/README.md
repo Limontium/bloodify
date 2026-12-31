@@ -1,4 +1,4 @@
-# Bloodify on Linux
+# Yummysic on Linux
 
 Linux integration
 
@@ -11,6 +11,8 @@ Linux integration
 | `visuals/linux` | the visuals, with WebGPU on Vulkan |
 
 ## What it needs
+
+The x86_64 release includes wgpu-native and the fonts. Arch users need the system libraries listed in [the package recipe](../../../packaging/arch/PKGBUILD.in), a working Vulkan driver and a desktop session. The compiler and headers below are for source builds.
 
 x86-64, Wayland or X11, a Vulkan driver, PipeWire with WirePlumber, and [wgpu-native](https://github.com/gfx-rs/wgpu-native) 29. `zenity` or `kdialog` chooses folders; `wl-clipboard`, `xclip` or `xsel` copies.
 
@@ -36,13 +38,17 @@ With Blood 0.0.23:
 ```
 source env-linux.sh
 blood pkg fetch
-app/bloodify/build-linux.sh    # makes out/bloodify-linux
-out/bloodify-linux/bloodify
+app/bloodify/build-linux.sh    # makes out/yummysic-linux
+out/yummysic-linux/yummysic
 ```
 
 `env-linux.sh` puts a small script before clang: Clang 23 no longer takes a kind of assembly that Blood's window toolkit uses.
 
-For the menu of your desktop, put `bloodify` on your `PATH` and copy `bloodify.desktop` to `~/.local/share/applications` and `bloodify.png` to `~/.local/share/icons/hicolor/512x512/apps`.
+For the menu of your desktop, put `yummysic` on your `PATH` and copy `yummysic.desktop` to `~/.local/share/applications` and `yummysic.png` to `~/.local/share/icons/hicolor/512x512/apps`.
+
+## Release packaging
+
+Run `scripts/package-linux.sh` from a committed checkout after fetching Blood packages. Set `WGPU_LIB` to the x86_64 shared object from the pinned wgpu-native v29.0.1.1 release if it is outside /usr/local/lib. On Arch run `scripts/package-linux.sh --arch` as a regular user with base-devel installed to include the pacman package. Files are written to `out/release`. The archive contains a BUILD file with the version and commit. Run `sha256sum -c SHA256SUMS` from the output directory.
 
 ## Tests
 
@@ -55,9 +61,11 @@ soloist/fake/test.sh
 
 ## The tray
 
-Where the desktop has a tray (StatusNotifierItem), closing the window puts Bloodify there and the music plays on. A click on the icon brings the window back, its menu has Quit, and Settings turns this off. Without a tray, closing the window ends Bloodify.
+Where the desktop has a tray (StatusNotifierItem), closing the window puts Yummysic there and the music plays on. A click on the icon brings the window back, its menu has Quit, and Settings turns this off. Without a tray, closing the window ends Yummysic.
 
 ## Where it keeps things
+
+The Bloodify directory names and keyring service IDs are retained for upgrades. The launcher, desktop entry and MPRIS name are now `yummysic`. Quit the old player before opening the new one.
 
 - Settings and the library's last state: `$XDG_DATA_HOME/bloodify`, usually `~/.local/share/bloodify`
 - Covers and heard songs: `$XDG_CACHE_HOME/bloodify`, usually `~/.cache/bloodify`

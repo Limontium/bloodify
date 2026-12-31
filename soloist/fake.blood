@@ -68,7 +68,7 @@ priv fn play_scene(scene: str, at: str) needs { soloist.World, std.sys.Stdio } f
         until(mut s, mut all, "waits to be chosen", 15_000, { s, _ => s.state() == .Unpaired })?
         must(s.expires() * 86_400 > std.time.wall_ns() / 1_000_000_000, "knows its last day", s)?
         let args = std.sys.Fs.read_text("$data/args") ?? ""
-        must(!args.contains("secret-key-42") && args.contains("bloodify"), "no key among the arguments", s)?
+        must(!args.contains("secret-key-42") && args.contains("yummysic"), "no key among the arguments", s)?
         must((std.sys.Fs.read_text("$data/credentials/api_key") ?? "") == "secret-key-42", "handed over", s)?
         must((std.sys.Fs.stat("$data/credentials/api_key")?.mode & 0o77) == 0, "for our eyes only", s)?
         std.sys.Fs.write("$data/choose", [])?

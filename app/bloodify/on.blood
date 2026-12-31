@@ -31,7 +31,6 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
     if s.asking && !(m is .Tick | .Nothing | .Moved | .Quiet | .Go(.Search) | .Query(_) | .AskedMove(_) | .AskedPick | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .RollEnd(_) | .Hush(_) | .EdgeOver(_) | .DragTo { .. } | .RowOver(_) | .Close) { s.asking = false }
-    if m is .Slide { .. } | .LookReset { s.looks.rev += 1 }
     if m is .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited {
         s.solo_on_(m, mut cmds)
         return
@@ -98,7 +97,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.seek(to.to_u64())
         }
         .WordsAt(i) => if s.words is .Timed(vs) && i < vs.len() {
-            let to = vs[i].ms
+            let to = s.lyric_clock(vs[i].ms, true)
             s.seek(to)
             s.words_off = .None
             if !s.play.on { s.toggle(mut cmds) }
@@ -230,24 +229,43 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             if on { s.wake(mut cmds) }
         }
         .StageWords => {
-            s.stage_words = !s.stage_words
+            s.album_hide_words = !s.album_hide_words
+            s.words_off = .None
             s.want_words()
             s.wake(mut cmds)
         }
-        .StageSettings => s.stage_settings = !s.stage_settings
-        .Look(i) => s.choose_look(i)
-        .NextLook(up) => {
-            let n = s.looks.all.len()
-            if n > 0 { s.choose_look((s.looks.at + (if up { 1 } else { n - 1 })) % n) }
-            s.wake(mut cmds)
+        .StageSettings => {
+            s.stage_settings = !s.stage_settings
+            s.want_words()
         }
-        .Slide { name, to } => if name == "vein" { s.play.held = .Some(to) } else if s.looks.at < s.looks.all.len() {
-            s.looks.set.insert("${s.looks.all[s.looks.at].id}/$name", to)
+        .ToggleAutoLyrics => {
+            s.auto_lyrics = !s.auto_lyrics
+            if !s.auto_lyrics {
+                s.lookup_ticket += 1
+                s.looking = false
+                s.lookup_retry = false
+            } else if s.original_words is .None && !s.looking {
+                s.lookup_attempted = false
+                s.want_words()
+            }
         }
-        .LookReset => if s.looks.at < s.looks.all.len() {
-            let x = s.looks.all[s.looks.at]
-            for k in x.sliders { let _ = s.looks.set.remove("${x.id}/${k.name}") }
+        .Better { uri, qq } => if s.song_now() is .Some(song) && song.uri == uri && uri.starts_with("spotify:track:") {
+            s.lookup_error = ""
+            s.lookup_attempted = true
+            s.lookup_retry = false
+            if s.original_words is .Some(_) {
+                s.words = std.mem.replace(mut s.original_words, .None) ?? .Missing
+                s.words_off = .None
+                s.remember_source(uri, "spotify")
+            } else if s.looking {
+                s.lookup_ticket += 1
+                s.looking = false
+            } else { s.request_source(qq, false) }
         }
+        .LyricShift { uri, ms } => if !uri.is_empty() && s.song_now() is .Some(song) && song.uri == uri {
+            if ms == 0 { let _ = s.lyric_offsets.remove(uri) } else { s.lyric_offsets.insert(uri, std.num.clamp(ms, -5000, 5000)) }
+        }
+        .Slide { name, to } => if name == "vein" { s.play.held = .Some(to) }
         .Moved => s.wake(mut cmds)
         .Quiet => {
             s.sleeping = false
@@ -403,7 +421,6 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.scroll_to(0.0)
             s.find_more()
         }
-        .OwnVisuals => s.wishes.push(.Reveal(""))
         .ClearSongs => s.asks.push(.Kept { clear: true })
         .Waited => s.waited()
         .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited => {}
@@ -418,7 +435,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.halt = .None
         }
         .CameBack => if s.solo.open && s.solo_step() == .Key && s.solo.text.is_empty() { s.wishes.push(.PasteKey) }
-        .HaltWhy => s.wishes.push(.Browse("https://github.com/awesamarth/bloodify#some-accounts-cannot-play"))
+        .HaltWhy => s.wishes.push(.Browse("https://github.com/Limontium/yummysic#some-accounts-cannot-play"))
         .HaltDetails => {
             s.wishes.push(.Details)
             if s.halt is .Some(h) { s.halt = .Some(Halt { copied: true, ..h.clone() }) }
@@ -842,14 +859,24 @@ priv fn State.play_list(mut s: State, uri: str, at: Option<u64>, mixed: bool, mu
 }
 
 pub fn State.want_words(mut s: State) {
-    if !(s.right is .Lyrics | .Now) && !(s.stage && s.stage_words) { return }
     let .Some(n) = s.play.song else { return }
-    if s.words_of == .Some(n) { return }
+    if s.words_of == .Some(n) { s.try_auto_lyrics(); return }
+    s.lookup_qq = false
+    s.lookup_ticket += 1
+    s.looking = false
+    s.lookup_attempted = false
+    s.lookup_retry = false
+    s.lookup_error = ""
+    s.original_words = .None
+    s.words_of = .None
+    s.words = .None
+    if !(s.right is .Lyrics | .Now) && !(s.stage && (s.show_lyrics() || s.stage_settings)) { return }
     s.words_of = .Some(n)
     s.words = .Loading
     s.words_off = .None
     let uri = s.lib.songs.get(n).uri.clone()
     s.asks.push(.Words(uri))
+    s.try_auto_lyrics()
 }
 
 // The pointer
@@ -1442,10 +1469,4 @@ priv fn State.wake(mut s: State, mut cmds: ui.Cmds<Msg>) {
         s.sleeping = true
         cmds.after(std.time.millis(2600), .Quiet)
     }
-}
-
-priv fn State.choose_look(mut s: State, i: u64) {
-    s.looks.rev += 1
-    s.looks.at = i
-    s.looks.trouble = ""
 }

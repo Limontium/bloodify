@@ -1,20 +1,20 @@
-# Bloodify
+# Yummysic
 
-Bloodify plays local files on Linux and streams Spotify music with Premium.
+Yummysic plays local files on Linux and streams Spotify music with Premium.
 
     app/bloodify/build-linux.sh
 
-Run `out/bloodify-linux/bloodify`. Press V for the visualizer or Ctrl+K for commands.
+Run `out/yummysic-linux/yummysic`. Press V for Album Art, O for per-track lyrics timing in that view, or Ctrl+K for commands. The Lyrics sidebar also has timing controls.
 
 ## How it is put together
 
-Five kinds of threads, which talk through channels only:
+The following threads communicate through channels.
 
 - the window: `state.blood` is everything it shows, `on.blood` is what happens, `draw/` draws it. It waits for nobody.
 - the player (`player.blood`): a song's bytes through the decoder and the equalizer to the speaker, the next song right behind the last frame.
 - the library (`spotify.blood`): the only one that talks with Spotify, over `librespot`.
-- the visuals (`screen.blood`): draws on textures of its own and hands them to the window; it rests when nobody sees them.
-- two workers for covers and files (`workers.blood`).
+- the Soloist helper (`solo.blood`) handles playback through Soloist.
+- two workers for covers, external lyrics and files (`workers.blood`).
 
 A change shows at once and is sent after. If Spotify refuses it, it is taken back here too (`model/library.blood`).
 

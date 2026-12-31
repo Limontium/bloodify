@@ -196,7 +196,7 @@ priv fn test_reading(mut s: Session, mut t: Tally) -> Vec<Track> needs { World, 
             if n == 0 { fail wrong("no songs") }
             "$n songs"
         })
-        told(mut t, "lyrics", try { if s.lyrics(song.uri)? is .Some(l) { "${l.lines.len()} lines" } else { "none for this song" } })
+        told(mut t, "lyrics", try { if s.lyrics(song.uri)? is .Some(l) { "${l.lines.len()} lines, timed ${l.timed}, ${l.fragments} syllable entries" } else { "none for this song" } })
     }
     if !found.shows.is_empty() {
         let show = found.shows[0].uri

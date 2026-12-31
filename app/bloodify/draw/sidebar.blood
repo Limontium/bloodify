@@ -10,7 +10,7 @@ priv fn draw_nav(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str,
     v.row(key, ui.Box { h: px(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { v =>
         v.on_click(.Go(to))
         symbol(mut v, way, "i", name, 22.0, 16.0, 2, ink(if on { BLOOD } else { DIM }))
-        line(mut v, "t", label, .Fill, type_of(16.0, if on { HALF } else { REGULAR }, if on { TEXT } else { 0xd3c9cb }))
+        line(mut v, "t", label, .Fill, type_of(16.0, if on { HALF } else { REGULAR }, if on { TEXT } else { 0xd5cfec }))
     }
 }
 
@@ -22,7 +22,7 @@ fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
     let w = std.f32.ceil(v.measure_text(label, font)) + 2.0
     v.row(key, ui.Box { w: px(w + 18.0), h: px(30.0), align: .Center, justify: .Center, style: st }) { v =>
         v.on_click(msg)
-        v.text_box("t", label, px(w), px(19.0), v.style(ui.Style { color: .Some(ink(if on { 0x120b0d } else { TEXT })), font }))
+        v.text_box("t", label, px(w), px(19.0), v.style(ui.Style { color: .Some(ink(if on { 0x10132a } else { TEXT })), font }))
     }
 }
 
@@ -67,7 +67,7 @@ fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
     let w = s.side_w()
     let small = w == SIDE_SMALL
     let here = s.place.key()
-    v.col("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x070505)) }) }) { v =>
+    v.col("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x060610)) }) }) { v =>
         v.col("nav", ui.Box { h: px(if small { 96.0 } else { 92.0 }), gap: 2.0, pad: ui.Insets { left: 10.0, top: 46.0, right: 10.0, bottom: 0.0 } }) { v =>
             draw_nav(mut v, s.way(), "home", "house.fill", "Home", s.place is .Home, small, .Home)
         }
@@ -190,7 +190,7 @@ fn draw_face(mut v: ui.View<Msg>, look: Look, x: Side, size: f32, radius: f32) {
         cover(mut v, look, "c", if x.made { look.covers.steady(x.uri, x.cover, size > 128.0) } else { x.cover.clone() }, x.name, size, if sort_of(x.uri) is .Artist { size * 0.5 } else { radius })
         return
     }
-    v.col("c", ui.Box { w: px(size), h: px(size), align: .Center, justify: .Center, style: v.style(ui.Style { radius, bg: .Some(ink(0x211a1b)) }) }) { v =>
+    v.col("c", ui.Box { w: px(size), h: px(size), align: .Center, justify: .Center, style: v.style(ui.Style { radius, bg: .Some(ink(0x1f2043)) }) }) { v =>
         v.decorative()
         symbol(mut v, look.way(), "f", if x.folder { "folder.fill" } else { "music.note.house.fill" }, size, size * 0.4, 1, ink(DIM))
     }

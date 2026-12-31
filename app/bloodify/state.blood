@@ -112,10 +112,10 @@ pub enum Msg {
     Stage(bool)
     StageWords
     StageSettings
-    Look(u64)
-    NextLook(bool)
+    ToggleAutoLyrics
+    Better { uri: str, qq: bool }
+    LyricShift { uri: str, ms: i64 }
     Slide { name: str, to: f32 }
-    LookReset
     Moved
     Quiet
     WordsAt(u64)
@@ -183,8 +183,6 @@ pub enum Msg {
     SignOut
     Guest
     AddFolder
-    /// The folder with the person's own visuals, in the file manager.
-    OwnVisuals
     /// Takes the kept songs off the disk.
     ClearSongs
     DropFolder(u64)
@@ -306,7 +304,10 @@ pub struct Found {
 }
 
 @derive(bind.Pack)
-pub struct Verse { pub ms: u64, pub words: str }
+pub struct WordCue { pub ms: u64, pub byte_at: u64 }
+
+@derive(bind.Pack)
+pub struct Verse { pub ms: u64, pub words: str, pub end_ms: u64 = 0, pub cues: Vec<WordCue> = [] }
 
 @derive(bind.Pack)
 pub enum Words { None, Loading, Missing, Plain(Vec<str>), Timed(Vec<Verse>) }
@@ -491,9 +492,19 @@ pub struct State {
     pub preset: u64 = 0
     pub eq_open: bool = false
     pub words: Words = .None
+    pub lookup_ticket: u64 = 0
+    pub looking: bool = false
+    pub lookup_qq: bool = false
+    pub auto_lyrics: bool = true
+    pub lyric_sources: Vec<TrackSource> = []
+    pub lookup_attempted: bool = false
+    pub lookup_retry: bool = false
+    pub lookup_error: str = ""
+    pub original_words: Option<Words> = .None
     pub words_of: Option<u32> = .None
     pub stage: bool = false
-    pub stage_words: bool = false
+    pub lyric_offsets: Map<str, i64> = Map.new()
+    pub album_hide_words: bool = false
     pub stage_settings: bool = false
     /// Whether the controls over the visual show: for a while after the pointer moves.
     pub awake: bool = true
@@ -628,6 +639,7 @@ pub enum News {
     SoloKeyBad
     /// The made-up library, whole.
     Pretend
+    BetterResult { ticket: u64, words: Words, reason: str }
 }
 
 /// What the player tells.
@@ -663,6 +675,27 @@ pub enum Order {
 
 /// For Linux.
 @derive(Eq)
-pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
+pub enum Wish { LookupWords(Lookup), Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
     PasteKey, WatchKey }
+
+pub fn State.show_lyrics(s: State) -> bool { !s.album_hide_words }
+
+/// Only the expanded lyrics views use progressive highlighting.
+pub fn State.lyric_sweep(s: State) -> bool {
+    if s.stage { s.show_lyrics() } else { (s.right is .Lyrics) && s.right_w() > 0.0 }
+}
+
+pub fn State.lyric_offset(s: State) -> i64 {
+    let .Some(song) = s.song_now() else { return 0 }
+    s.lyric_offsets.get_cloned(song.uri) ?? 0
+}
+
+/// Positive offset shows the words earlier. Seeking by lyric uses the inverse.
+pub fn State.lyric_clock(s: State, ms: u64, seek: bool) -> u64 {
+    if !s.lyric_sweep() { return ms }
+    let n = s.lyric_offset()
+    let delta = if seek { -n } else { n }
+    if delta < 0 { return ms - std.num.min(ms, (0 - delta).to_u64()) }
+    std.num.min(ms, 18_446_744_073_709_551_615u64 - delta.to_u64()) + delta.to_u64()
+}

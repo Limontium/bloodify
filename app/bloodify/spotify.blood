@@ -600,7 +600,7 @@ priv fn Desk.answer(mut d: Desk, mut s: librespot.Session, a: Ask, news: std.syn
             if uri.starts_with("file:") { return }
             let words: Words = try {
                 if s.lyrics(librespot.Uri.parse(uri)?)? is .Some(l) {
-                    if l.timed { .Timed([Verse { ms: v.ms, words: if v.words == "♪" { "" } else { v.words.clone() } } for v in l.lines]) } else { .Plain([v.words.clone() for v in l.lines]) }
+                    if l.timed { .Timed([Verse { ms: v.ms, end_ms: v.end_ms, words: if v.words == "♪" { "" } else { v.words.clone() } } for v in l.lines]) } else { .Plain([v.words.clone() for v in l.lines]) }
                 } else { .Missing }
             } catch { e => {
                 passed_over(e)

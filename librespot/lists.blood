@@ -365,9 +365,10 @@ pub fn Session.people(mut s: Session, users: Vec<str>) -> Vec<str> needs { World
     out
 }
 
-pub struct Verse { pub ms: u64, pub words: str }
+pub struct Verse { pub ms: u64, pub words: str, pub end_ms: u64 = 0 }
 
 pub struct Lyrics {
+    pub fragments: u64 = 0
     /// Whether the lines carry their times.
     pub timed: bool
     pub language: str
@@ -386,6 +387,11 @@ pub fn Session.lyrics(mut s: Session, song: Uri) -> Option<Lyrics> needs { World
         Error.Http { status: 404, .. } => return .None,
         e => fail e,
     }
+    .Some(read_lyrics(body)?)
+}
+
+priv fn read_lyrics(body: [u8]) -> Lyrics fails { Error } {
+    let doing = "reading the lyrics"
     try {
         let l = std.json.Cursor.new(body).field("lyrics")?
         let out = Lyrics {
@@ -394,8 +400,20 @@ pub fn Session.lyrics(mut s: Session, song: Uri) -> Option<Lyrics> needs { World
         }
         let lines = l.field("lines")?
         while lines.next_elem()? is .Some(x) {
-            out.lines.push(Verse { ms: std.num.parse_u64(x.str_or("startTimeMs", "0")?) ?? 0, words: x.str_or("words", "")? })
+            if (try x.field("syllables")).ok() is .Some(array) {
+                let parts = array
+                while (try parts.next_elem()).ok() is .Some(.Some(_)) { out.fragments += 1 }
+            }
+            let until = std.num.parse_u64((try x.str_or("endTimeMs", "0")).ok() ?? "0") ?? 0
+            out.lines.push(Verse { end_ms: until, ms: std.num.parse_u64(x.str_or("startTimeMs", "0")?) ?? 0, words: x.str_or("words", "")? })
         }
-        .Some(out)
+        out
     } catch { std.json.Bad { .. } => fail .Garbled { doing: doing.clone(), why: "it is not the JSON we expected" } }
+}
+
+test "lyrics distinguish missing metadata, line endings and fragment counts" {
+    let l = read_lyrics(b"{\"lyrics\":{\"syncType\":\"LINE_SYNCED\",\"lines\":[{\"startTimeMs\":\"10\",\"endTimeMs\":\"70\",\"words\":\"AB\",\"syllables\":[{},{}]},{\"startTimeMs\":\"100\"}]}}")?
+    assert l.timed && l.fragments == 2 && l.lines[0].end_ms == 70 && l.lines[1].end_ms == 0
+    let plain = read_lyrics(b"{\"lyrics\":{\"syncType\":\"UNSYNCED\",\"lines\":[{\"words\":\"A\"}]}}")?
+    assert !plain.timed && plain.fragments == 0
 }

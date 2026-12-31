@@ -1,13 +1,13 @@
 #!/bin/bash
-# Builds out/bloodify-linux/: release binary, fonts, license notices, and optional icon/desktop files.
+# Builds out/yummysic-linux/: release binary, fonts, license notices, and optional icon/desktop files.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck disable=SC1091
 source env-linux.sh
 
-new="out/.bloodify-linux"
-out="out/bloodify-linux"
-old="out/.bloodify-linux.old"
+new="out/.yummysic-linux"
+out="out/yummysic-linux"
+old="out/.yummysic-linux.old"
 cleanup() {
   rm -rf "$new" "$old"
 }
@@ -17,7 +17,7 @@ rm -rf "$new" "$old"
 mkdir -p "$new/fonts"
 
 echo "Building bloodify.main (release)..."
-blood build --release --opt 2 --lto full bloodify.main -o "$new/bloodify"
+blood build --release --opt 2 --lto full bloodify.main -o "$new/yummysic"
 
 echo "Copying fonts..."
 cp app/bloodify/fonts/*.ttf app/bloodify/fonts/*.txt "$new/fonts/"
@@ -31,7 +31,7 @@ echo "Building NOTICES.txt..."
   done
 } > "$new/NOTICES.txt"
 
-cp app/bloodify/linux/bloodify.png app/bloodify/linux/bloodify.desktop "$new/"
+cp app/bloodify/linux/yummysic.png app/bloodify/linux/yummysic.desktop "$new/"
 
 if [ -d "$out" ]; then
   mv "$out" "$old"

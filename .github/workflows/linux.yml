@@ -40,18 +40,11 @@ jobs:
           source env-linux.sh
           blood --version
           blood pkg fetch
-      - name: Build
-        run: app/bloodify/build-linux.sh
-      - name: Pack
-        run: |
-          version=$(cat VERSION)
-          name=Bloodify-$version-linux-x86_64.tar.gz
-          mkdir -p out/release
-          tar -czf "out/release/$name" -C out bloodify-linux
-          cd out/release && sha256sum "$name" > "$name.sha256"
+      - name: Build and pack Linux archive
+        run: scripts/package-linux.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: Bloodify-linux-x86_64
+          name: Yummysic-linux-x86_64
           path: out/release/*
           if-no-files-found: error
       # Some of the app's tests measure time, and this computer is shared: they get a second chance.

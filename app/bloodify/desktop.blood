@@ -10,6 +10,8 @@ pub shareable extern service DesktopCalls {
     fn texture_free(t: u64) = "bl_texture_free"
     fn give_back() = "bl_give_back"
     fn step(what: [u8]) = "bl_step"
+    fn qrc(xml: [u8], duration: u64, mut text: [u8], mut rows: [u64]) -> u64 = "bl_qrc"
+    fn ttml(xml: [u8], duration: u64, mut text: [u8], mut rows: [u64]) -> u64 = "bl_ttml"
     fn pid() -> i32 = "bl_pid"
 }
 

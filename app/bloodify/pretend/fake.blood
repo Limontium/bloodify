@@ -29,9 +29,6 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         "find" => [(2500, .Go(.Search)), (2600, .Query("two")), (2650, .Query("two words"))]
         "make" => [(2500, .NewListOf([0, 1])), (2600, .DialogText("Made here")), (2700, .DialogOk), (6000, .Undo)]
         "playstage" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3000, .Stage(true))]
-        "look1" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3000, .Stage(true)), (3100, .NextLook(true))]
-        "look2" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3000, .Stage(true)), (3100, .NextLook(true)), (3200, .NextLook(true))]
-        "look3" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3000, .Stage(true)), (3100, .NextLook(true)), (3200, .NextLook(true)), (3300, .NextLook(true))]
         "pin" => [(2500, .RightClick { on: .Side(4), x: 1.0, y: 1.0 }), (2600, .Act(.Pin))]
         "unpin" => [(2500, .RightClick { on: .Side(4), x: 1.0, y: 1.0 }), (2600, .Act(.Pin)), (4500, .Undo)]
         // The big one goes before the first.

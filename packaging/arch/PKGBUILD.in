@@ -1,0 +1,23 @@
+pkgname=yummysic-omarchy
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Yummysic Linux player for Omarchy'
+arch=(x86_64)
+url='https://github.com/Limontium/yummysic'
+license=(MIT)
+provides=(yummysic)
+conflicts=(yummysic bloodify bloodify-omarchy)
+replaces=(bloodify-omarchy)
+depends=(glibc gcc-libs wayland libxkbcommon libxcb harfbuzz fontconfig freetype2 glib2 libpipewire curl libsecret vulkan-icd-loader wireplumber xdg-utils)
+optdepends=('zenity: folder selection' 'wl-clipboard: clipboard on Wayland')
+options=(!strip)
+source=("yummysic-$pkgver-x86_64.tar.gz")
+package() {
+    install -d "$pkgdir/usr/lib" "$pkgdir/usr/bin"
+    cp -r yummysic "$pkgdir/usr/lib/"
+    ln -s ../lib/yummysic/start "$pkgdir/usr/bin/yummysic"
+    install -Dm644 yummysic/yummysic.desktop "$pkgdir/usr/share/applications/yummysic.desktop"
+    install -Dm644 yummysic/yummysic.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/yummysic.png"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" yummysic/{NOTICES.txt,LICENSE.wgpu}
+}
+sha256sums=('@SHA256@')

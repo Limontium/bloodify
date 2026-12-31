@@ -1,0 +1,332 @@
+namespace bloodify
+
+@derive(Eq)
+pub struct Lookup {
+    pub qq: bool = false
+    pub ticket: u64
+    pub title: str
+    pub artist: str
+    pub album: str
+    pub ms: u64
+}
+
+fn better_url(q: Lookup) -> str {
+    let url = if q.qq { "https://api.betterlyrics.org/qq/getLyrics?s=" } else { "https://api.betterlyrics.org/getLyrics?s=" }
+    std.url.encode_component(mut url, q.title)
+    url.push("&a=")
+    std.url.encode_component(mut url, q.artist)
+    url.push("&al=")
+    std.url.encode_component(mut url, q.album)
+    url.push("&d=${(q.ms + 500) / 1000}")
+    url
+}
+
+// Keep only short local labels in the UI. Never display server-provided errors.
+fn better_xml(status: u32, body: [u8]) -> (str, str) {
+    if status == 0 { return ("", "Network error") }
+    if status == 401 { return ("", "Key needed (401)") }
+    if status == 404 { return ("", "Not found (404)") }
+    if status == 429 { return ("", "Rate limit (429)") }
+    if status != 200 { return ("", "HTTP $status") }
+    if body.len() > 524288 { return ("", "Too large") }
+    let raw = std.text.from_utf8_lossy(body).trim()
+    if raw.starts_with("<tt") || raw.starts_with("<?xml") { return (raw, "Unverified") }
+    better_payload(std.json.Cursor.new(body), 0, false)
+}
+
+// Manual requests may return TTML with no confidence score. Never let a
+// wrapper hide a low score, and bound re-parsing of encoded JSON strings.
+fn better_payload(json: std.json.Cursor, depth: u64, scored: bool) -> (str, str) {
+    if depth > 5 { return ("", "Bad response") }
+    if (try json.as_str()).ok() is .Some(text) {
+        let xml = text.trim()
+        if xml.starts_with("{") { return better_payload(std.json.Cursor.new(xml), depth + 1, scored) }
+        if !xml.starts_with("<tt") && !xml.starts_with("<?xml") { return ("", "No TTML") }
+        return (xml, if scored { "" } else { "Unverified" })
+    }
+    let .Some(value) = (try json.opt_f64("score")).ok() else { return ("", "Bad response") }
+    if value is .Some(score) && !(score >= 90.0 && score <= 100.0) { return ("", "Low confidence") }
+    for key in ["ttml", "lyrics", "data", "result", "response"] {
+        if (try json.field(key)).ok() is .Some(child) {
+            return better_payload(child, depth + 1, scored || value is .Some(_))
+        }
+    }
+    ("", "No TTML")
+}
+
+fn better_words(q: Lookup) -> (Words, str) needs { librespot.Web, DesktopCalls, std.sys.Clock } {
+    let began = std.sys.Clock.now()
+    let h = librespot.Web.start(librespot.Request { url: better_url(q), timeout_ms: 5000, gentle: true })
+    if h == 0 { return (.Missing, "Network error") }
+    defer librespot.Web.drop(h)
+    let body: Vec<u8> = []
+    loop {
+        if std.sys.Clock.now() - began >= 5_000_000_000 { return (.Missing, "Timed out") }
+        let state = librespot.Web.going(h)
+        if state is .Failed { return (.Missing, "Network error") }
+        let done = state is .Done
+        while librespot.Web.take(h, mut body, 524289 - body.len()) > 0 {
+            if body.len() > 524288 { return (.Missing, "Too large") }
+        }
+        if done { break }
+        librespot.Web.wait(h, 100)
+    }
+    let status = librespot.Web.status(h)
+    if q.qq && status == 200 { return qq_response(body, q.ms) }
+    better_response(status, body, q.ms)
+}
+
+fn qq_response(body: [u8], duration: u64) -> (Words, str) needs { DesktopCalls } {
+    let json = std.json.Cursor.new(body)
+    if (try json.str_or("provider", "qq")).ok() != .Some("qq") { return (.Missing, "Bad response") }
+    let .Some(value) = (try json.opt_f64("score")).ok() else { return (.Missing, "Bad response") }
+    if value is .Some(score) && !(score >= 90.0 && score <= 100.0) { return (.Missing, "Low confidence") }
+    let xml = (try json.str_or("lyrics", "")).ok() ?? ""
+    if xml.is_empty() { return (.Missing, "No QRC") }
+    let text: Vec<u8> = Vec.filled(xml.len(), 0)
+    let rows: Vec<u64> = Vec.filled(50000, 0)
+    let n = DesktopCalls.qrc(xml, duration, mut text, mut rows)
+    if n == 0 { return (.Missing, "Invalid QRC") }
+    let (words, problem) = timed_rows(text, rows[0..n])
+    (words, if problem.is_empty() && value is .None { "Unverified" } else { problem })
+}
+
+fn better_response(status: u32, body: [u8], duration: u64) -> (Words, str) needs { DesktopCalls } {
+    let (xml, reason) = better_xml(status, body)
+    if xml.is_empty() { return (.Missing, reason) }
+    let text: Vec<u8> = Vec.filled(xml.len(), 0)
+    let rows: Vec<u64> = Vec.filled(50000, 0)
+    let n = DesktopCalls.ttml(xml, duration, mut text, mut rows)
+    if n == 0 { return (.Missing, "Invalid TTML") }
+    let (words, problem) = timed_rows(text, rows[0..n])
+    (words, if problem.is_empty() { reason } else { problem })
+}
+
+fn timed_rows(text: [u8], rows: [u64]) -> (Words, str) {
+    let lines: Vec<Verse> = []
+    let i: u64 = 0
+    let detailed = false
+    while i + 5 <= rows.len() {
+        let begin = rows[i + 1]
+        let end = rows[i + 2]
+        let start = rows[i + 3]
+        let stop = rows[i + 4]
+        if rows[i] != 1 || start >= stop || stop > text.len() || begin >= end { return (.Missing, "Invalid timing") }
+        if !lines.is_empty() && lines[lines.len() - 1].ms >= begin { return (.Missing, "Invalid timing") }
+        let cues: Vec<WordCue> = []
+        let last = begin
+        let pos = start
+        i += 5
+        while i + 5 <= rows.len() && rows[i] == 0 {
+            let a = rows[i + 1]
+            let b = rows[i + 2]
+            let left = rows[i + 3]
+            let right = rows[i + 4]
+            if a < last || a >= b || b > end || left < pos || left >= right || right > stop { return (.Missing, "Invalid timing") }
+            cues.push(WordCue { ms: a, byte_at: left - start })
+            cues.push(WordCue { ms: b, byte_at: right - start })
+            last = b
+            pos = right
+            i += 5
+        }
+        if cues.len() >= 4 { detailed = true }
+        lines.push(Verse { ms: begin, end_ms: end, words: std.text.from_utf8_lossy(text[start..stop]), cues })
+    }
+    if detailed && i == rows.len() { (.Timed(lines), "") } else { (.Missing, "No word timing") }
+}
+
+test "lookup escapes metadata and rejects unavailable and uncertain matches" {
+    let q = Lookup { title: "A&B", artist: "X Y", album: "#1", ms: 31900, ticket: 99 }
+    assert better_url(q) == "https://api.betterlyrics.org/getLyrics?s=A%26B&a=X%20Y&al=%231&d=32"
+    assert better_xml(200, b"{\"score\":95,\"ttml\":\"<tt/>\"}").0 == "<tt/>"
+    assert better_xml(401, b"").1 == "Key needed (401)"
+    assert better_xml(429, b"").1 == "Rate limit (429)"
+    assert better_xml(404, b"").1 == "Not found (404)"
+    assert better_xml(200, b"{}").1 == "No TTML"
+    assert better_xml(401, b"{\"score\":95,\"ttml\":\"<tt/>\"}").0.is_empty()
+    assert better_xml(200, b"{\"score\":89,\"ttml\":\"<tt/>\"}").0.is_empty()
+    assert better_xml(200, b"{}").0.is_empty()
+}
+
+test "manual Better Lyrics accepts unscored timings but checks nested scores and track length" {
+    let xml = "<tt><body><p begin='1s' end='3s'><span begin='1s' end='2s'>A</span><span begin='2s' end='3s'>B</span></p></body></tt>"
+    let body = "{\"data\":{\"score\":null,\"ttml\":\"$xml\"}}"
+    assert better_xml(200, xml).1 == "Unverified"
+    assert better_xml(200, "{\"ttml\":\"$xml\"}").0 == xml
+    assert better_xml(200, "{\"result\":{\"score\":92,\"lyrics\":\"$xml\"}}").1 == ""
+    assert better_xml(200, "{\"score\":98,\"response\":{\"score\":42,\"ttml\":\"$xml\"}}").1 == "Low confidence"
+    assert better_xml(200, "{\"score\":89,\"data\":{\"ttml\":\"$xml\"}}").1 == "Low confidence"
+    provide { DesktopCalls } {
+        let (words, label) = better_response(200, body, 3500)
+        assert label == "Unverified" && words is .Timed(lines) && lines[0].words == "AB"
+        assert better_response(200, body, 1500).0 is .Missing
+    }
+}
+
+test "TTML preserves gaps, XML entities and UTF-8 byte positions" {
+    provide { DesktopCalls } {
+        let xml = "<tt><head><p>metadata</p></head><body><p begin='00:01.000' end='00:00:03.000'><span><span begin='1s' end='1.5s'><span>Я</span></span> <span begin='2s' end='3s'>&amp;</span></span></p></body></tt>"
+        let text: Vec<u8> = Vec.filled(xml.len(), 0)
+        let rows: Vec<u64> = Vec.filled(25, 0)
+        let n = DesktopCalls.ttml(xml, 4000, mut text, mut rows)
+        assert n == 15
+        assert timed_rows(text, rows[0..n]).0 is .Timed(v) && v[0].words == "Я &" && v[0].cues[1].byte_at == 2 && v[0].cues[2].ms == 2000 && v[0].cues[2].byte_at == 3
+        assert timed_rows(text, rows[0..5]).1 == "No word timing"
+        assert DesktopCalls.ttml(xml, 2900, mut text, mut rows) == 0
+        assert DesktopCalls.ttml("<tt>", 4000, mut text, mut rows) == 0
+    }
+}
+
+test "late provider responses cannot replace a newer selection or a different song" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.right = .Lyrics
+    let uri = s.lib.songs.get(0).uri.clone()
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    assert s.looking
+    let old = s.lookup_ticket
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    s.news(.BetterResult { ticket: old, words: .Missing, reason: "Timed out" }, mut cmds)
+    assert s.looking
+    s.news(.BetterResult { ticket: s.lookup_ticket, reason: "", words: .Timed([Verse { ms: 1, words: "A" }]) }, mut cmds)
+    s.news(.Words { uri: uri.clone(), words: .Plain(["B"]) }, mut cmds)
+    assert s.words is .Timed(v) && v[0].words == "A"
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    assert s.words is .Plain(v) && v[0] == "B"
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    s.news(.BetterResult { ticket: s.lookup_ticket, words: .Missing, reason: "Timed out" }, mut cmds)
+    assert s.lookup_error == "Timed out" && s.words is .Plain(_)
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    let ticket = s.lookup_ticket
+    s.play.song = .Some(1)
+    s.want_words()
+    s.news(.BetterResult { ticket, reason: "", words: .Timed([]) }, mut cmds)
+    assert s.words is .Loading && s.looking && s.lookup_ticket != ticket
+}
+
+test "QQ uses a separate endpoint and preserves QRC word gaps and UTF-8" {
+    let q = Lookup { ticket: 1, title: "X", artist: "A", album: "B", ms: 5000, qq: true }
+    assert better_url(q) == "https://api.betterlyrics.org/qq/getLyrics?s=X&a=A&al=B&d=5"
+    provide { DesktopCalls } {
+        let xml = "<QrcInfos><LyricInfo><Lyric_1 LyricContent='[ti:X] [100,900]Я (100,200)&amp;(700,300) [2000,500]C(2000,500)'/></LyricInfo></QrcInfos>"
+        let body = "{\"provider\":\"qq\",\"lyrics\":\"$xml\"}"
+        let (words, label) = qq_response(body, 5000)
+        assert label == "Unverified"
+        assert words is .Timed(v) && v.len() == 2 && v[0].words == "Я &" && v[1].words == "C" && v[0].cues[2].ms == 700 && v[0].cues[2].byte_at == 3
+        assert qq_response(body, 900).0 is .Missing
+        assert qq_response("{\"score\":20,\"lyrics\":\"$xml\"}", 5000).1 == "Low confidence"
+        assert qq_response("{\"lyrics\":\"<Lyric_1 LyricContent='[0,500]AB'/>\"}", 5000).1 == "No word timing"
+        assert qq_response("{\"lyrics\":\"<Lyric_1 LyricContent='[0,500]A(20,300)B(30,40)'/>\"}", 5000).1 == "Invalid timing"
+    }
+}
+
+test "QQ runs only on request and ignores a late TTML answer" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.right = .Lyrics
+    let uri = s.lib.songs.get(0).uri.clone()
+    on(mut s, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    let first = s.lookup_ticket
+    s.news(.BetterResult { ticket: first, words: .Missing, reason: "No word timing" }, mut cmds)
+    assert !s.lookup_qq && !s.looking
+    on(mut s, .Better { uri: uri.clone(), qq: true }, mut cmds)
+    assert s.lookup_qq && s.looking && s.wishes.any({ w => w is .LookupWords(q) && q.qq })
+    s.news(.BetterResult { ticket: first, words: .Timed([]), reason: "" }, mut cmds)
+    assert s.looking && s.original_words is .None
+    s.news(.BetterResult { ticket: s.lookup_ticket, words: .Missing, reason: "Invalid QRC" }, mut cmds)
+    assert s.words is .Timed(_) && s.lookup_error == "Invalid QRC"
+}
+
+// Cache only the successful source or an explicit Spotify choice, never the lyrics.
+fn State.remember_source(mut s: State, uri: str, source: str) {
+    if s.lyric_sources.find_index({ t => t.uri == uri }) is .Some(i) {
+        let _ = (try s.lyric_sources.remove(i)).ok()
+    }
+    if s.lyric_sources.len() >= 512 { let _ = (try s.lyric_sources.remove(0)).ok() }
+    s.lyric_sources.push(TrackSource { uri: uri.clone(), source: source.clone() })
+}
+
+fn State.try_auto_lyrics(mut s: State) {
+    if !s.auto_lyrics || s.lookup_attempted || s.in_panel || !s.lyric_sweep() { return }
+    let .Some(song) = s.song_now() else { return }
+    if !song.uri.starts_with("spotify:track:") { return }
+    let source = if s.lyric_sources.find_index({ t => t.uri == song.uri }) is .Some(i) { s.lyric_sources[i].source.clone() } else { "ttml" }
+    if source != "spotify" { s.request_source(source == "qq", true) }
+}
+
+fn State.request_source(mut s: State, qq: bool, retry: bool) {
+    let .Some(song) = s.song_now() else { return }
+    if !song.uri.starts_with("spotify:track:") || s.play.song != s.words_of { return }
+    let q = Lookup { qq, ticket: s.lookup_ticket + 1, title: song.name.clone(), artist: song.by.clone(), album: song.album.clone(), ms: song.ms }
+    if q.ms == 0 || q.title.is_empty() || q.artist.is_empty() || q.album.is_empty() {
+        s.lookup_error = "Missing metadata"
+        return
+    }
+    s.lookup_ticket = q.ticket
+    s.lookup_retry = retry
+    s.lookup_attempted = true
+    s.lookup_error = ""
+    s.lookup_qq = qq
+    s.looking = true
+    s.wishes.push(.LookupWords(q))
+}
+
+test "auto tries each source once, saves the winner, and honors Spotify after restart" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.stage = true
+    let uri = s.lib.songs.get(0).uri.clone()
+    s.want_words()
+    assert s.looking && !s.lookup_qq && s.lookup_retry
+    let first = s.lookup_ticket
+    s.want_words()
+    assert s.lookup_ticket == first
+    s.news(.BetterResult { ticket: first, words: .Missing, reason: "No word timing" }, mut cmds)
+    assert s.looking && s.lookup_qq && !s.lookup_retry
+    s.news(.BetterResult { ticket: first, words: .Missing, reason: "Timed out" }, mut cmds)
+    assert s.looking
+    s.news(.BetterResult { ticket: s.lookup_ticket, words: .Timed([Verse { ms: 1, words: "A" }]), reason: "Unverified" }, mut cmds)
+    assert s.lyric_sources.len() == 1 && s.lyric_sources[0].source == "qq"
+    let r = pretend_state()
+    r.restore(std.json.decode<Saved>(std.json.encode(s.saved()))?)
+    r.stage = true
+    r.want_words()
+    assert r.looking && r.lookup_qq
+    r.news(.BetterResult { ticket: r.lookup_ticket, words: .Missing, reason: "Invalid QRC" }, mut cmds)
+    assert r.looking && !r.lookup_qq
+    r.news(.BetterResult { ticket: r.lookup_ticket, words: .Timed([Verse { ms: 1, words: "A" }]), reason: "" }, mut cmds)
+    assert r.lyric_sources.len() == 1 && r.lyric_sources[0].source == "ttml"
+    on(mut r, .Better { uri: uri.clone(), qq: false }, mut cmds)
+    assert r.lyric_sources[0].source == "spotify"
+    r.words_of = .None
+    r.want_words()
+    assert !r.looking
+}
+
+test "auto waits for expanded lyrics, stops after QQ and respects opt out" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.right = .Now
+    s.want_words()
+    assert !s.looking
+    s.stage = true
+    s.want_words()
+    assert s.looking
+    s.news(.BetterResult { ticket: s.lookup_ticket, words: .Missing, reason: "No word timing" }, mut cmds)
+    s.news(.BetterResult { ticket: s.lookup_ticket, words: .Missing, reason: "Key needed (401)" }, mut cmds)
+    s.want_words()
+    assert !s.looking && s.words is .Timed(_) && s.lyric_sources.is_empty()
+    s.play.song = .Some(1)
+    s.want_words()
+    let ticket = s.lookup_ticket
+    assert s.looking
+    on(mut s, .ToggleAutoLyrics, mut cmds)
+    s.news(.BetterResult { ticket, words: .Timed([]), reason: "" }, mut cmds)
+    assert !s.looking && s.original_words is .None && !s.saved().auto_lyrics
+    s.play.song = .Some(0)
+    s.want_words()
+    assert !s.looking
+    on(mut s, .ToggleAutoLyrics, mut cmds)
+    assert s.looking
+}

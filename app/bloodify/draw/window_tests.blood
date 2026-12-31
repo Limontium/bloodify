@@ -360,7 +360,7 @@ test "in the panel only keys that work there are named; the app names them all" 
     assert commands(panel).len() == commands(app).len() && [h.label.clone() for h in commands(panel)] == [h.label.clone() for h in commands(app)]
     for label in ["New playlist", "Back", "Forward", "Settings"] { assert panel.key_here(key_of(label)).is_empty() && !app.key_here(key_of(label)).is_empty() }
     assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == key_on("⌘K")
-    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Sliders", "The next visual", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_on(key_of(label)) }
+    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Lyrics timing", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_on(key_of(label)) }
     // As Settings writes them.
     assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == key_on("⌘ ↑  ⌘ ↓") && app.key_here("⌘ K") == key_on("⌘ K")
     assert key_on("⌘K") == "Ctrl+K" && key_on("⌘ ↑") == "Ctrl ↑" && key_on("⌃⌘F") == "F11"
@@ -540,9 +540,8 @@ test "the clock ticks only where it is seen" {
     assert s.tick_ms() == 0
     s.play.on = true
     assert s.tick_ms() == 250
-    // The visuals' pictures wake the window anyway.
     s.stage = true
-    assert s.tick_ms() == 0
+    assert s.tick_ms() == 250
 }
 
 test "the arrow keys go through what was searched before, and Enter takes one" {
@@ -892,4 +891,151 @@ test "the person's own playlist has no radio in its menu" {
     on(mut s, .RightClick { on: .Card("spotify:playlist:p0"), x: 500.0, y: 300.0 }, mut cmds)
     assert s.menu is .Some(m) && m.items.any({ c => c.label == "Add to your library" || c.label == "Edit details" })
     assert s.menu is .Some(m) && !m.items.any({ c => c.label == "Start a radio" })
+}
+
+test "V opens album art immediately and O toggles song timing" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.s.words_of = .None
+    r.s.right = .None
+    r.turn(look, .Key { key: .Char { ch: 118 } })
+    assert r.s.stage && r.s.show_lyrics()
+    assert r.s.asks.any({ a => a is .Words(_) })
+    r.turn(look, .Key { key: .Char { ch: 111 } })
+    assert r.s.stage_settings
+    r.turn(look, .Key { key: .Char { ch: 111 } })
+    assert !r.s.stage_settings
+    r.turn(look, .Key { key: .Char { ch: 108 } })
+    assert !r.s.show_lyrics()
+}
+
+test "album lyric fill follows playback on seeks and skips gaps without a usable interval" {
+    let vs: Vec<Verse> = [Verse { ms: 1000, words: "Проверка" }, Verse { ms: 3000, words: "" }, Verse { ms: 5000, words: "End" }]
+    assert lyric_fill(vs, 0, 900) == .Some(0.0)
+    assert lyric_fill(vs, 0, 2500) == .Some(0.75)
+    assert lyric_fill(vs, 0, 1500) == .Some(0.25)
+    assert lyric_fill(vs, 1, 4200) is .None
+    assert lyric_fill(vs, 2, 5500) is .None
+    let s = State { stage: true, words: .Timed(vs) }
+    s.play.on = true
+    assert s.tick_ms() == 33
+    s.album_hide_words = true
+    assert s.tick_ms() == 250
+    s.play.on = false
+    assert s.tick_ms() == 0
+}
+
+test "lyric timing follows the track URI across views, restart, seek and reset" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.stage = true
+    let a = s.lib.songs.get(0).uri.clone()
+    let b = s.lib.songs.get(1).uri.clone()
+    on(mut s, .LyricShift { uri: a.clone(), ms: 300 }, mut cmds)
+    assert s.lyric_clock(1000, false) == 1300 && s.lyric_clock(10, true) == 0
+    s.words = .Timed([Verse { ms: 2000, words: "A" }])
+    on(mut s, .WordsAt(0), mut cmds)
+    assert s.play.at_ms == 1700
+    s.play.song = .Some(1)
+    assert s.lyric_offset() == 0
+    on(mut s, .LyricShift { uri: a.clone(), ms: 900 }, mut cmds)
+    assert s.lyric_offset() == 0
+    on(mut s, .LyricShift { uri: b.clone(), ms: -400 }, mut cmds)
+    assert s.lyric_clock(100, false) == 0 && s.lyric_clock(100, true) == 500
+    s.play.song = .Some(0)
+    s.stage = false
+    s.right = .Lyrics
+    assert s.lyric_offset() == 300
+    let restored = State {}
+    restored.restore(std.json.decode<Saved>(std.json.encode(s.saved()))?)
+    restored.stage = true
+    assert restored.lyric_offset() == 300
+    on(mut restored, .LyricShift { uri: a.clone(), ms: 0 }, mut cmds)
+    assert restored.lyric_offset() == 0 && restored.lyric_offsets.len() == 1
+    assert restored.lyric_offsets.get_cloned(b) == .Some(-400)
+    on(mut restored, .LyricShift { uri: a.clone(), ms: 6000 }, mut cmds)
+    assert restored.lyric_offset() == 5000
+}
+
+test "fragment markers follow measured rows and respect explicit line ends" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    let _ = r.w.step_with(r.s, mut ui.FakeShell {}, ui.OutlineText { advance: 7.0 }, { s, mut v =>
+        let vs: Vec<Verse> = [Verse { ms: 1000, words: "AA BB", cues: [WordCue { ms: 1100, byte_at: 3 }, WordCue { ms: 2000, byte_at: 5 }] }]
+        let rows: Vec<str> = ["AA", "BB"]
+        assert timed_fill(mut v, vs, 0, 1100, rows, 20.0) == .Some(0.5)
+        assert timed_fill(mut v, vs, 0, 1550, rows, 20.0) == .Some(0.75)
+        assert timed_fill(mut v, vs, 0, 2300, rows, 20.0) == .Some(1.0)
+        let last: Vec<Verse> = [Verse { ms: 100, words: "X", end_ms: 300 }]
+        assert lyric_fill(last, 0, 200) == .Some(0.5)
+        draw(mut v, look, s)
+    })
+}
+
+test "the lyrics sidebar updates the sweep only while visible and playing" {
+    let s = pretend_state()
+    s.right = .Lyrics
+    assert s.right_w() > 0.0
+    assert s.tick_ms() == 33
+    assert s.lyric_sweep()
+    s.lyric_offsets.insert(s.lib.songs.get(0).uri.clone(), 300)
+    assert s.lyric_clock(1000, false) == 1300
+    assert s.lyric_clock(1300, true) == 1000
+    s.play.on = false
+    assert s.tick_ms() == 0
+    s.play.on = true
+    s.right = .Now
+    assert s.tick_ms() == 250
+    s.right = .None
+    assert s.tick_ms() == 250
+    s.right = .Lyrics
+    s.words = .Plain(["AB"])
+    assert s.tick_ms() == 250
+}
+
+test "the old global adjustment cannot leak to unrelated tracks" {
+    let old = std.json.decode<Saved>("{\"look\":\"melt\",\"sliders\":[{\"name\":\"layout:album/offset\",\"to\":300}]}")?
+    let s = State {}
+    s.restore(old)
+    assert s.lyric_offsets.is_empty() && s.looks.set.is_empty()
+    on(mut s, .LyricShift { uri: "file:missing", ms: 300 }, mut ui.Cmds.new<Msg>())
+    assert s.lyric_offsets.is_empty()
+}
+
+test "the lyrics footer and album timing controls edit the same track" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.turn(look, .Key { key: .Char { ch: 108 } })
+    assert r.s.right is .Lyrics
+    let x = r.s.w - 100.0
+    let y = r.s.main_h() - 24.0
+    r.turn(look, .Down { x, y })
+    r.turn(look, .Up { x, y })
+    assert r.s.lyric_offset() == 100
+    r.turn(look, .Key { key: .Char { ch: 118 } })
+    r.turn(look, .Key { key: .Char { ch: 111 } })
+    assert r.s.stage_settings && r.s.lyric_offset() == 100
+    r.turn(look, .Down { x: r.s.w - 65.0, y: 112.0 })
+    r.turn(look, .Up { x: r.s.w - 65.0, y: 112.0 })
+    assert r.s.lyric_offset() == 0
+}
+
+test "three lyric verses stay sharp while outer verses blur progressively" {
+    for i in 3u64..6 {
+        assert verse_radius(40.0, i, 4, 4.0) == 0.0
+    }
+    assert verse_radius(40.0, 1, 0, 0.0) == 0.0
+    assert verse_radius(40.0, 8, 4, -1.0) == 0.0
+    assert verse_radius(40.0, 4, 4, 0.0) == 0.0
+    let second = verse_radius(40.0, 6, 4, 4.0)
+    let third = verse_radius(40.0, 7, 4, 4.0)
+    assert second > 0.0 && second < 2.0
+    assert third > 4.0 && third < verse_radius(40.0, 8, 4, 4.0)
+    assert verse_radius(40.0, 6, 4, 4.5) < second
+    assert verse_radius(40.0, 5, 4, 3.5) > 0.0
+    assert verse_radius(23.0, 7, 4, 4.0) > verse_radius(23.0, 1, 4, 4.0)
+    assert verse_radius(52.0, 0, 4, 4.0) == 4.0
 }
