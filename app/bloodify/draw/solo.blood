@@ -308,3 +308,22 @@ test "custom Spotify order preserves manual queue and never sends local paths" {
     s.queue.add([file])
     assert s.connect_row(uri, 0) is .None
 }
+
+test "Shuffle in a shared queue sends a Spotify command and preserves snapshot order" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    s.playing = 7
+    s.solo.now = true
+    s.solo.remote_queue = true
+    on(mut s, .Shuffle, mut cmds)
+    assert s.solo_asks[0] is .ToggleShuffle(7)
+    assert s.solo.remote_queue
+    s.told(.SharedShuffle { ticket: 7, on: true }, mut cmds)
+    assert s.queue.shuffle
+    let current = s.lib.songs.get(0).uri.clone()
+    let first = s.lib.songs.get(3).uri.clone()
+    let second = s.lib.songs.get(2).uri.clone()
+    s.told(.RemoteQueue { ticket: 7, uri: current, upcoming: [waits(first, false), waits(second, false)] }, mut cmds)
+    assert s.queue.shuffle && s.queue.rest.len() == 2
+    assert s.queue.rest[0].song == 3 && s.queue.rest[1].song == 2
+}

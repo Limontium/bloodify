@@ -392,7 +392,6 @@ priv fn Solo.queue_seen(mut p: Solo, q: Vec<soloist.Entry>, told: std.sync.Chann
             p.stale = []
             p.expected = []
             let _ = told.try_send(.SharedQueue(p.ticket))
-
         }
     }
     if !p.remote && !p.expected.is_empty() && !p.queue_warned && std.sys.Clock.now() - p.began_at > 8_000_000_000 {
@@ -610,7 +609,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                     p.sharing = false
                     p.expected = []
                     p.queue_sent = .None
-            p.queue_shuffle = .None
+                    p.queue_shuffle = .None
                 }
                 .Player(m) => if m is .Order { o, nth } {
                     p.nth = nth
