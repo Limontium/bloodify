@@ -638,9 +638,9 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
 test "recommendations do not confirm a shared queue" {
     let expected: Vec<str> = ["spotify:track:next"]
     let recommendation = soloist.Entry { uri: expected[0].clone(), name: "", by: "", ms: 0, queued: false, autoplay: true }
-    let track = soloist.Entry { autoplay: false, ..recommendation }
+    let track = soloist.Entry { autoplay: false, ..recommendation.clone() }
     assert !requested_next(expected, [])
     assert !requested_next(expected, [recommendation])
-    assert requested_next(expected, [track])
+    assert requested_next(expected, [track.clone()])
     assert !requested_next([expected[0].clone(), "spotify:track:later"], [track])
 }
