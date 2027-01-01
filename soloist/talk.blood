@@ -41,7 +41,7 @@ pub fn Now.place(n: Now, wall_ms: i64) -> u64 {
 
 /// A song that comes next. Soloist names only the first few; the others have just their address.
 @derive(Eq)
-pub struct Entry { pub uri: str, pub name: str, pub by: str, pub ms: u64, pub queued: bool }
+pub struct Entry { pub uri: str, pub name: str, pub by: str, pub ms: u64, pub queued: bool, pub autoplay: bool = false }
 
 priv enum Heard { Auth(bool), Changed, Queue(Vec<Entry>), Refused(str), Nothing }
 
@@ -122,7 +122,7 @@ priv fn understand(message: [u8], mut n: Now) -> Heard {
         "position_sync" => take_place(mut n, v),
         "queue_changed" => return .Queue([Entry {
             uri: text(v, "upcoming/$i/item/uri"), name: text(v, "upcoming/$i/item/$NAME"), by: creators(v, "upcoming/$i/item"),
-            ms: whole(v, "upcoming/$i/item/decorations/playback/duration_ms"), queued: text(v, "upcoming/$i/source") == "queue",
+            ms: whole(v, "upcoming/$i/item/decorations/playback/duration_ms"), queued: text(v, "upcoming/$i/source") == "queue", autoplay: text(v, "upcoming/$i/source") == "autoplay",
         } for i in 0..count(v, "upcoming")]),
         "error" => return .Refused(text(v, "message")),
         _ => return .Nothing,

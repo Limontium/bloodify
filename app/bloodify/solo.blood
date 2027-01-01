@@ -43,6 +43,14 @@ priv linear struct Solo {
     remote: bool = false
     row: Option<soloist.Row> = .None
     submitted: bool = false
+    queue_checked: u64 = 0
+    queue_sent: Option<Vec<soloist.Entry>> = .None
+    expected: Vec<str> = []
+    queue_seeded: bool = false
+    queue_warned: bool = false
+    began_at: u64 = 0
+    empty_queue_reads: u64 = 0
+    sharing: bool = false
     from_ms: u64 = 0
     asked: u64 = 0
     begun: bool = false
@@ -160,6 +168,15 @@ priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs
         .Play { ticket, uri, from_ms, paused } => {
             p.s.cancel_row()
             p.row = row.clone()
+            p.expected = if row is .Some(r) && r.index < r.songs.len() {
+                r.songs.slice(r.index + 1, std.num.min(r.songs.len(), r.index + 101))
+            } else { [] }
+            p.queue_seeded = false
+            p.queue_warned = false
+            p.empty_queue_reads = 0
+            p.queue_checked = 0
+            p.queue_sent = .None
+            p.sharing = row is .Some(_)
             p.submitted = false
             p.remote = false
             p.ticket = ticket
@@ -213,20 +230,18 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
     if p.uri.is_empty() || !(p.s.state() is .Ready { .. }) { return }
     if !p.begun {
         if p.row is .Some(_) && (!p.submitted || p.s.waiting_row()) { return }
-        if !(n.status is .Playing) || (n.uri != p.uri && n.uri == p.before) { return }
+        if !(n.status is .Playing) || (n.uri != p.uri && (n.uri == p.before || p.sharing)) { return }
         p.begun = true
+        p.began_at = std.sys.Clock.now()
         p.real = n.uri.clone()
         p.duration = n.ms
         if p.row is .Some(r) {
             if p.from_ms != r.at_ms { p.seek(p.from_ms) }
             p.row = .None
             p.submitted = false
-            p.remote = true
-            p.next = .None
             p.stale = []
-            let _ = told.try_send(.SharedQueue(p.ticket))
         } else if p.from_ms > 0 { p.seek(p.from_ms) }
-        if p.remote { p.s.ask_queue() }
+        p.queue_checked = 0
         if !p.on { p.s.pause() }
         let _ = told.try_send(.Started { ticket: p.ticket, ms: (std.sys.Clock.now() - p.asked) / 1_000_000 })
         return
@@ -249,6 +264,9 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
             p.passed = ""
             p.next = .None
             p.remote = true
+            p.sharing = true
+            p.expected = []
+            p.queue_sent = .None
             p.stale = []
             p.queued = ""
             p.s.ask_queue()
@@ -352,10 +370,55 @@ priv fn Solo.over(mut p: Solo, told: std.sync.Channel<Told>) needs { SoloWorld }
     let _ = told.try_send(.Ended(p.ticket))
 }
 
+/// Confirm the start of the requested sequence, ignoring autoplay.
+fn requested_next(expected: Vec<str>, upcoming: Vec<soloist.Entry>) -> bool {
+    if expected.is_empty() { return false }
+    let count = std.num.min(expected.len(), 3)
+    let matched = 0u64
+    for entry in upcoming {
+        if entry.autoplay { continue }
+        if entry.uri == expected[matched] { matched += 1 } else { matched = if entry.uri == expected[0] { 1 } else { 0 } }
+        if matched == count { return true }
+    }
+    false
+}
+
+priv fn Solo.queue_seen(mut p: Solo, q: Vec<soloist.Entry>, told: std.sync.Channel<Told>) needs { SoloWorld } {
+    if !p.remote && p.sharing {
+        if requested_next(p.expected, q) || (p.expected.is_empty() && q.any({ e => e.queued && e.uri != p.queued })) {
+            p.remote = true
+            p.next = .None
+            p.queued = ""
+            p.stale = []
+            p.expected = []
+            let _ = told.try_send(.SharedQueue(p.ticket))
+        } else if !p.queue_seeded && !p.expected.is_empty() && !q.any({ e => !e.autoplay }) {
+            p.empty_queue_reads += 1
+            if p.empty_queue_reads < 2 { return }
+            // A single-track start can succeed while Spotify drops the list.
+            // Add the upcoming tracks once, ahead of autoplay recommendations.
+            p.queue_seeded = true
+            for uri in p.expected { p.s.queue(uri) }
+            p.queue_checked = 0
+            return
+        }
+    }
+    if !p.remote && !p.expected.is_empty() && !p.queue_warned && std.sys.Clock.now() - p.began_at > 8_000_000_000 {
+        p.queue_warned = true
+        let _ = told.try_send(.QueueUnconfirmed(p.ticket))
+    }
+    if p.remote && p.queue_sent != .Some(q.clone()) {
+        let _ = told.try_send(.RemoteQueue { ticket: p.ticket, uri: p.uri.clone(), upcoming: q.clone() })
+        p.queue_sent = .Some(q.clone())
+    }
+}
+
 /// One look at everything. Answers whether the window has something new to show.
 priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, ring: std.sync.Mutex<Ring>) -> bool needs { SoloWorld } {
     let new = false
     let had = told.len()
+    let was_begun = p.begun
+    let was_track = p.real.clone()
     let upcoming: Option<Vec<soloist.Entry>> = .None
     for e in p.s.turn() {
         match e {
@@ -410,9 +473,13 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     }
     // talk() emits queue events before its final Now. Associate the last
     // snapshot with that song only after processing the entire batch.
-    if p.remote && p.begun && upcoming is .Some(q) {
-        let _ = told.try_send(.RemoteQueue { ticket: p.ticket, uri: p.uri.clone(), upcoming: q.clone() })
-        new = true
+    if p.begun && p.s.now().active && p.s.now().uri == p.real {
+        if was_begun && was_track == p.real && upcoming is .Some(q) { p.queue_seen(q, told) }
+        let now = std.sys.Clock.now()
+        if now - p.queue_checked >= 2_000_000_000 {
+            p.queue_checked = now
+            p.s.ask_queue()
+        }
     }
     if !p.passed.is_empty() && std.sys.Clock.now() - p.passed_at > PASSING {
         let n = p.s.now()
@@ -441,7 +508,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     if p.begun && p.on {
         p.from_ms = p.place()
         let n = p.s.now()
-        if !p.remote && p.queued.is_empty() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
+        if !p.remote && (p.expected.is_empty() || p.queue_warned) && p.queued.is_empty() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
             p.queued = uri.clone()
             p.s.queue(uri)
         }
@@ -537,7 +604,12 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                 .Navigate { ticket, forward } => if p.remote && p.ticket == ticket {
                     if forward { p.s.next() } else { p.s.previous() }
                 }
-                .LocalQueue(ticket) => if p.ticket == ticket { p.remote = false }
+                .LocalQueue(ticket) => if p.ticket == ticket {
+                    p.remote = false
+                    p.sharing = false
+                    p.expected = []
+                    p.queue_sent = .None
+                }
                 .Player(m) => if m is .Order { o, nth } {
                     p.nth = nth
                     p.obey(o)
@@ -550,7 +622,9 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
             let device = p.s.device()
             p.s.expect(row)
             p.submitted = true
-            if device.is_empty() || library.try_send(.PlayRow { ticket: p.ticket, device, row: row.clone(), until: std.sys.Clock.now() + 4_000_000_000 }) is .Err(_) {
+            if row.index == 0 && row.at_ms == 0 && !row.list.is_empty() {
+                p.s.play_context(row)
+            } else if device.is_empty() || library.try_send(.PlayRow { ticket: p.ticket, device, row: row.clone(), until: std.sys.Clock.now() + 4_000_000_000 }) is .Err(_) {
                 p.s.missed("No Connect session")
             }
         }
@@ -559,4 +633,14 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
         now.with { mut x => if x.solo { x = n } }
         if new { wake() }
     }
+}
+
+test "recommendations do not confirm a shared queue" {
+    let expected: Vec<str> = ["spotify:track:next"]
+    let recommendation = soloist.Entry { uri: expected[0].clone(), name: "", by: "", ms: 0, queued: false, autoplay: true }
+    let track = soloist.Entry { autoplay: false, ..recommendation }
+    assert !requested_next(expected, [])
+    assert !requested_next(expected, [recommendation])
+    assert requested_next(expected, [track])
+    assert !requested_next([expected[0].clone(), "spotify:track:later"], [track])
 }

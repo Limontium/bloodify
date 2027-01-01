@@ -202,7 +202,7 @@ fn draw_line(mut v: ui.View<Msg>, look: Look, s: State, e: Entry, y: f32, goal: 
     }
 }
 
-fn State.next_from(s: State) -> str { if s.solo.remote_queue { "Next from Spotify" } else if s.queue.list_name().is_empty() { "Next" } else { "Next from ${s.queue.list_name()}" } }
+fn State.next_from(s: State) -> str { if s.queue.list_name().is_empty() { "Next" } else { "Next from ${s.queue.list_name()}" } }
 
 /// The line that is sung at `ms`.
 pub fn verse_at(vs: Vec<Verse>, ms: u64, ahead: u64 = 250) -> Option<u64> {

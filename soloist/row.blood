@@ -25,6 +25,11 @@ pub fn Soloist.expect(mut s: Soloist, row: Row) needs { World } {
 pub fn Soloist.cancel_row(mut s: Soloist) { s.wait = .None }
 pub fn Soloist.waiting_row(s: Soloist) -> bool { s.wait is .Some(_) }
 
+/// At the start of a named context the local API can launch it directly.
+pub fn Soloist.play_context(mut s: Soloist, row: Row) needs { World } {
+    tell(mut s, command("play", ",\"uri\":${std.json.encode<str>(playable(row.list))}"))
+}
+
 /// Tells Soloist, by our session, to play from there. `device` is `Soloist.device`. When it fails: `Soloist.missed`. The
 /// session must listen for changes, or Spotify does not know who speaks.
 pub fn play_from(mut session: librespot.Session, device: str, row: Row) needs { librespot.World } fails { librespot.Error } {
