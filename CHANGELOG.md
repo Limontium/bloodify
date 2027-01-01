@@ -1,3 +1,11 @@
+# Yummysic 0.2.6
+
+- Graphite brings a nearly black library and silver controls. Album Art retains its cover colors.
+- Synchronized lyrics highlight the whole current line when the source provides line timestamps. Word and syllable markers enable the progressive highlight.
+- Spotify Connect follows the active queue across Yummysic and the phone. Starting a Spotify playlist sends its playback context. Shuffle on a shared queue is handled by Spotify.
+- If Spotify cannot confirm a requested queue, Yummysic reports it and retains the available playback fallback.
+
+Quit Yummysic before upgrading. The Arch/Omarchy package is `yummysic-omarchy-0.2.6-5-x86_64.pkg.tar.zst`. Verify it with `SHA256SUMS` before installing with `pacman -U`. The portable Linux archive starts with `./yummysic/start`.
 # Yummysic 0.2.5
 
 First Linux release of Yummysic, an independent fork of Bloodify.
