@@ -370,13 +370,13 @@ priv fn Solo.over(mut p: Solo, told: std.sync.Channel<Told>) needs { SoloWorld }
     let _ = told.try_send(.Ended(p.ticket))
 }
 
-/// Confirm the start of the requested sequence, ignoring autoplay.
+/// Confirm the start of the requested sequence, ignoring manual entries and autoplay.
 fn requested_next(expected: Vec<str>, upcoming: Vec<soloist.Entry>) -> bool {
     if expected.is_empty() { return false }
     let count = std.num.min(expected.len(), 3)
     let matched = 0u64
     for entry in upcoming {
-        if entry.autoplay { continue }
+        if entry.autoplay || entry.queued { continue }
         if entry.uri == expected[matched] { matched += 1 } else { matched = if entry.uri == expected[0] { 1 } else { 0 } }
         if matched == count { return true }
     }
@@ -642,6 +642,7 @@ test "recommendations do not confirm a shared queue" {
     let track = soloist.Entry { autoplay: false, ..recommendation.clone() }
     assert !requested_next(expected, [])
     assert !requested_next(expected, [recommendation])
+    assert !requested_next(expected, [soloist.Entry { queued: true, ..track.clone() }])
     assert requested_next(expected, [track.clone()])
     assert !requested_next([expected[0].clone(), "spotify:track:later"], [track])
 }

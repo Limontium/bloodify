@@ -323,7 +323,7 @@ test "Shuffle in a shared queue sends a Spotify command and preserves snapshot o
     let current = s.lib.songs.get(0).uri.clone()
     let first = s.lib.songs.get(3).uri.clone()
     let second = s.lib.songs.get(2).uri.clone()
-    s.told(.RemoteQueue { ticket: 7, uri: current, upcoming: [waits(first, false), waits(second, false)] }, mut cmds)
+    s.told(.RemoteQueue { ticket: 7, uri: current, upcoming: [soloist.Entry { uri: first, name: "", by: "", ms: 0, queued: false }, soloist.Entry { uri: second, name: "", by: "", ms: 0, queued: false }] }, mut cmds)
     assert s.queue.shuffle && s.queue.rest.len() == 2
     assert s.queue.rest[0].song == 3 && s.queue.rest[1].song == 2
 }
