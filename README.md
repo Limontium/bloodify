@@ -29,17 +29,17 @@ It needs Premium, takes some more memory, and Spotify may refuse single accounts
 
 ## Install
 
-Download [Yummysic 0.2.6](https://github.com/Limontium/yummysic/releases/tag/v0.2.6) for x86_64 Linux. Quit Bloodify from the tray before upgrading. Keep SHA256SUMS beside the downloaded file and check that its name appears with an OK result.
+Download [Yummysic 0.3.0](https://github.com/Limontium/yummysic/releases/tag/v0.3.0) for x86_64 Linux. Quit Bloodify from the tray before upgrading. Keep SHA256SUMS beside the downloaded file and check that its name appears with an OK result.
 
 ```bash
 sha256sum --ignore-missing -c SHA256SUMS
-sudo pacman -U ./yummysic-omarchy-0.2.6-5-x86_64.pkg.tar.zst
+sudo pacman -U ./yummysic-omarchy-0.3.0-1-x86_64.pkg.tar.zst
 yummysic
 ```
 
 Accept replacement of `bloodify-omarchy` if prompted. Your existing settings, library and credentials stay in their original locations. Update custom shortcuts to `yummysic`.
 
-For the portable build, extract `yummysic-0.2.6-x86_64.tar.gz` and run `./yummysic/start`. The launcher loads the bundled WebGPU library. See [Linux dependencies and source builds](app/bloodify/linux/README.md) and [release notes](CHANGELOG.md).
+For the portable build, extract `yummysic-0.3.0-x86_64.tar.gz` and run `./yummysic/start`. The launcher loads the bundled WebGPU library. See [Linux dependencies and source builds](app/bloodify/linux/README.md) and [release notes](CHANGELOG.md).
 
 ## What it does
 

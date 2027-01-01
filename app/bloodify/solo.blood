@@ -42,6 +42,7 @@ priv linear struct Solo {
     real: str = ""
     duration: u64 = 0
     remote: bool = false
+    recovering: bool = false
     row: Option<soloist.Row> = .None
     submitted: bool = false
     queue_checked: u64 = 0
@@ -131,7 +132,7 @@ priv fn Solo.hear(mut p: Solo, ring: std.sync.Mutex<Ring>) needs { SoloWorld } {
 
 /// The place that is heard: what lies in our speaker is not yet.
 priv fn Solo.place(p: Solo) -> u64 needs { SoloWorld } {
-    if !p.begun { return p.from_ms }
+    if !p.begun || p.recovering { return p.from_ms }
     if p.sought is .Some(ms) { return ms }
     let at = p.s.now().place(std.time.wall_ns() / 1_000_000)
     let late = if p.tap is .Some(t) && p.speaker is .Some(s) { t.delay_ns(s) / 1_000_000 } else { 0 }
@@ -166,6 +167,7 @@ priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
 priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs { SoloWorld } {
     match o {
         .Play { ticket, uri, from_ms, paused } => {
+            p.recovering = false
             p.s.cancel_row()
             p.row = row.clone()
             p.expected = if row is .Some(r) && r.index < r.songs.len() {
@@ -201,7 +203,7 @@ priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs
             p.on = true
             if p.speaker is .Some(x) { x.resume() }
             // Asleep, or not begun: it has forgotten what it played.
-            if p.begun && (p.s.state() is .Ready { .. }) { p.s.resume() } else if !p.uri.is_empty() { p.play() }
+            if p.remote || (p.begun && p.s.state() is .Ready { .. }) { p.s.resume() } else if !p.uri.is_empty() { p.play() }
         }
         .Seek(ms) => if p.begun && (p.s.state() is .Ready { .. }) { p.seek(ms) } else { p.from_ms = ms }
         .Volume(x) => {
@@ -210,6 +212,7 @@ priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs
         }
         .Eq(c) => p.eq.set_curve(c)
         .Stop => {
+            p.recovering = false
             p.s.cancel_row()
             p.row = .None
             p.submitted = false
@@ -224,9 +227,19 @@ priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs
     }
 }
 
+/// A login or a device announcement alone does not restore playback.
+fn restored_playback(n: soloist.Now) -> bool {
+    n.active && !n.uri.is_empty() && (n.status is .Playing | .Paused)
+}
+
 /// What Soloist tells of the song.
 priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>) needs { SoloWorld } {
     if p.uri.is_empty() || !(p.s.state() is .Ready { .. }) { return }
+    if p.recovering {
+        if !restored_playback(n) { return }
+        p.recovering = false
+        p.queue_checked = 0
+    }
     if !p.begun {
         if p.row is .Some(_) && (!p.submitted || p.s.waiting_row()) { return }
         if !(n.status is .Playing) || (n.uri != p.uri && (n.uri == p.before || p.sharing)) { return }
@@ -428,7 +441,14 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
                         // It fell over: the song goes on where it was.
                         p.stale = []
                         p.queued = ""
-                        if p.on { p.play() } else { p.begun = false }
+                        if p.remote {
+                            // Wait for Spotify to restore its context. Starting the URI
+                            // here would replace the playlist with a single track.
+                            p.recovering = true
+                            p.sought = .None
+                            p.queue_sent = .None
+                            p.queue_shuffle = .None
+                        } else if p.on { p.play() } else { p.begun = false }
                     }
                     .Resting => {
                         p.begun = false
@@ -465,7 +485,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     // talk() emits queue events before its final Now. Associate the last
     // snapshot with that song only after processing the entire batch.
     let current = p.s.now()
-    if p.begun && current.active && current.uri == p.real {
+    if p.begun && !p.recovering && current.active && current.uri == p.real {
         if p.remote && p.queue_shuffle != .Some(current.shuffle) {
             p.queue_shuffle = .Some(current.shuffle)
             let _ = told.try_send(.SharedShuffle { ticket: p.ticket, on: current.shuffle })
@@ -630,7 +650,7 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
             }
         }
         let heard = if p.speaker is .Some(x) { x.heard() } else { 0 }
-        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true }
+        let n = Now { ticket: p.ticket, ms: p.place(), playing: p.begun && p.on && !p.recovering, heard, turn: p.turn, nth: p.nth, at_ns: std.sys.Clock.now(), solo: true }
         now.with { mut x => if x.solo { x = n } }
         if new { wake() }
     }
@@ -645,4 +665,13 @@ test "recommendations do not confirm a shared queue" {
     assert !requested_next(expected, [soloist.Entry { queued: true, ..track.clone() }])
     assert requested_next(expected, [track.clone()])
     assert !requested_next([expected[0].clone(), "spotify:track:later"], [track])
+}
+
+test "shared playback waits for an active restored snapshot" {
+    let n = soloist.Now { uri: "spotify:track:fixture", at_ms: 42000 }
+    assert !restored_playback(n)
+    assert !restored_playback(soloist.Now { active: true, ..n.clone() })
+    assert !restored_playback(soloist.Now { status: .Playing, ..n.clone() })
+    assert restored_playback(soloist.Now { active: true, status: .Playing, ..n.clone() })
+    assert restored_playback(soloist.Now { active: true, status: .Paused, ..n })
 }

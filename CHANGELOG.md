@@ -1,3 +1,19 @@
+# Yummysic 0.3.0
+
+- If Soloist restarts during a Spotify Connect session, Yummysic waits for Spotify to restore playback. It keeps the last known position while waiting, then refreshes the shared queue from Spotify. Resume preserves the shared playback context.
+- GitHub Actions now tests the tagged commit, packages the same executable for Linux and Omarchy, verifies the files and prepares a draft release for manual publication.
+
+## Upgrade
+
+Quit Yummysic from the tray. Download the package and SHA256SUMS from the same release. Check that the package is listed as OK before installing.
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+sudo pacman -U ./yummysic-omarchy-0.3.0-1-x86_64.pkg.tar.zst
+```
+
+For the portable build, extract `yummysic-0.3.0-x86_64.tar.gz` and run `./yummysic/start`.
+
 # Yummysic 0.2.6
 
 - Graphite brings a nearly black library and silver controls. Album Art retains its cover colors.
