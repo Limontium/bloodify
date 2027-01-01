@@ -3,6 +3,7 @@ name: Linux
 on:
   push:
     branches: [main, linux]
+    tags: ["v*"]
   pull_request:
     branches: [main, linux]
   workflow_dispatch:
@@ -23,6 +24,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release tag and notes
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
       - name: Libraries
         run: |
           sudo apt-get update
@@ -60,3 +69,74 @@ jobs:
       - name: Every scene with the pretended Soloist
         if: ${{ !cancelled() }}
         run: bash soloist/fake/test.sh
+
+  arch-package:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Yummysic-linux-x86_64
+          path: release
+      - name: Package from the tested archive
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          archive="yummysic-$version-x86_64.tar.gz"
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          printf '%s\n%s\n' "$version" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/build"
+          tar -xOf "release/$archive" yummysic/BUILD | cmp - "$RUNNER_TEMP/build"
+          tar -tf "release/$archive" > "$RUNNER_TEMP/archive-entries"
+          for entry in LICENSE.wgpu NOTICES.txt start; do
+            grep -Fxq "yummysic/$entry" "$RUNNER_TEMP/archive-entries"
+          done
+          docker run --rm --network none \
+            -v "$PWD:/source:ro" -v "$PWD/release:/dist" \
+            -e "BUILD_UID=$(id -u)" -e "BUILD_GID=$(id -g)" \
+            archlinux:base-devel bash -euc '
+              groupadd -o -g "$BUILD_GID" packager
+              useradd -m -o -u "$BUILD_UID" -g packager packager
+              runuser -u packager -- /source/scripts/package-arch.sh "$1" "/dist/$2"
+            ' _ "$version" "$archive"
+          cd release
+          sha256sum "$archive" yummysic-omarchy-*.pkg.tar.zst > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Yummysic-release-x86_64
+          path: release/
+          if-no-files-found: error
+
+  draft-release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: arch-package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Yummysic-release-x86_64
+          path: release
+      - name: Create a draft for manual publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          scripts/release-notes.sh "$GITHUB_REF_NAME" > "$notes"
+          grep -Fq 'pacman -U' "$notes"
+          grep -Fq './yummysic/start' "$notes"
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          remote_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$remote_commit" = "$(git rev-parse HEAD)"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "Yummysic $(cat VERSION) · Linux" --notes-file "$notes" \
+            release/SHA256SUMS release/*.tar.gz release/*.pkg.tar.zst
