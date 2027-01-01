@@ -26,12 +26,10 @@ archive="yummysic-$version-x86_64.tar.gz"
 tar --sort=name --owner=0 --group=0 --numeric-owner -czf "$archive" yummysic
 files=("$archive")
 if [[ ${1:-} == --arch ]]; then
-    sum=$(sha256sum "$archive" | cut -d' ' -f1)
-    sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sum/g" ../../packaging/arch/PKGBUILD.in >PKGBUILD
-    makepkg
-    pkg="yummysic-omarchy-$version-5-x86_64.pkg.tar.zst"
-    bsdtar -xOf "$pkg" usr/lib/yummysic/yummysic | cmp - yummysic/yummysic
-    files+=("$pkg")
+    ../../scripts/package-arch.sh "$version" "$archive"
+    packages=(yummysic-omarchy-*.pkg.tar.zst)
+    [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
+    files+=("${packages[0]}")
 fi
 sha256sum "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
