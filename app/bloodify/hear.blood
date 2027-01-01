@@ -271,6 +271,9 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
         .QueueUnconfirmed(ticket) => if ticket == s.playing && s.solo.now && !s.solo.remote_queue {
             s.say("Spotify did not confirm the shared queue", .Plain, mut cmds)
         }
+        .SharedShuffle { ticket, on } => if ticket == s.playing && s.solo.now && s.solo.remote_queue {
+            s.queue.shuffle = on
+        }
         .SharedQueue(ticket) => if ticket == s.playing && s.solo.now {
             s.solo.remote_queue = true
             s.ready = .None
@@ -300,7 +303,12 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 s.queue.mine = []
                 s.queue.context = []
                 s.queue.rest = []
+                // Keep the order supplied by Spotify. The Shuffle indicator
+                // reflects the server setting independently of row ordering.
+                let shuffled = s.queue.shuffle
+                s.queue.shuffle = false
                 s.queue.lengthen(ids)
+                s.queue.shuffle = shuffled
                 if !missing.is_empty() { s.asks.push(.QueueInfo(missing)) }
             }
         }

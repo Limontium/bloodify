@@ -59,9 +59,10 @@ pub fn Soloist.missed(mut s: Soloist, why: str) needs { World } {
 priv fn look(mut s: Soloist) needs { World } {
     let .Some(w) = s.wait else { return }
     let (now, first) = (s.now.uri.clone(), if w.row.songs.is_empty() { "" } else { w.row.songs[0].clone() })
+    let context_matches = w.row.list.is_empty() || s.now.context == playable(w.row.list)
     let plays = s.now.status is .Playing | .Buffering && s.now.active
     // Spotify may put another edition in the place of a song, so any new one counts but the top of the list.
-    if plays && (now == w.row.song() || (now != w.was && now != first)) {
+    if plays && (now == w.row.song() || (now != w.was && now != first)) && (context_matches || now != w.was) {
         log(s, "the row plays${if now == w.row.song() { "" } else { ", under another address" }}")
         s.wait = .None
     } else if std.sys.Clock.now() > w.until {

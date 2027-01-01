@@ -652,6 +652,7 @@ pub enum Told {
     Followed(u64)
     /// Soloist accepted the playback context initiated here.
     SharedQueue(u64)
+    SharedShuffle { ticket: u64, on: bool }
     QueueUnconfirmed(u64)
     /// Snapshot of the Spotify queue for the current song.
     RemoteQueue { ticket: u64, uri: str, upcoming: Vec<soloist.Entry> }

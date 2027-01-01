@@ -204,6 +204,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             if on { s.shuffled.insert(uri.clone()) }
             if s.queue.from == uri && s.queue.shuffle != on { s.happen(.Shuffle, mut cmds) }
         }
+        .Shuffle if s.solo.now && s.solo.remote_queue => s.solo_asks.push(.ToggleShuffle(s.playing))
         .Shuffle => {
             s.queue.set_shuffle(!s.queue.shuffle)
             s.prepare()

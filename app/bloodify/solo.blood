@@ -8,6 +8,7 @@ pub enum ToSolo {
     RowFailed { ticket: u64, plain: bool }
     Navigate { ticket: u64, forward: bool }
     LocalQueue(u64)
+    ToggleShuffle(u64)
     /// The person has agreed: what is missing is fetched from Spotify.
     Start
     Key(str)
@@ -45,11 +46,10 @@ priv linear struct Solo {
     submitted: bool = false
     queue_checked: u64 = 0
     queue_sent: Option<Vec<soloist.Entry>> = .None
+    queue_shuffle: Option<bool> = .None
     expected: Vec<str> = []
-    queue_seeded: bool = false
     queue_warned: bool = false
     began_at: u64 = 0
-    empty_queue_reads: u64 = 0
     sharing: bool = false
     from_ms: u64 = 0
     asked: u64 = 0
@@ -171,11 +171,10 @@ priv fn Solo.obey(mut p: Solo, o: Order, row: Option<soloist.Row> = .None) needs
             p.expected = if row is .Some(r) && r.index < r.songs.len() {
                 r.songs.slice(r.index + 1, std.num.min(r.songs.len(), r.index + 101))
             } else { [] }
-            p.queue_seeded = false
             p.queue_warned = false
-            p.empty_queue_reads = 0
             p.queue_checked = 0
             p.queue_sent = .None
+            p.queue_shuffle = .None
             p.sharing = row is .Some(_)
             p.submitted = false
             p.remote = false
@@ -267,6 +266,7 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
             p.sharing = true
             p.expected = []
             p.queue_sent = .None
+            p.queue_shuffle = .None
             p.stale = []
             p.queued = ""
             p.s.ask_queue()
@@ -392,15 +392,7 @@ priv fn Solo.queue_seen(mut p: Solo, q: Vec<soloist.Entry>, told: std.sync.Chann
             p.stale = []
             p.expected = []
             let _ = told.try_send(.SharedQueue(p.ticket))
-        } else if !p.queue_seeded && !p.expected.is_empty() && !q.any({ e => !e.autoplay }) {
-            p.empty_queue_reads += 1
-            if p.empty_queue_reads < 2 { return }
-            // A single-track start can succeed while Spotify drops the list.
-            // Add the upcoming tracks once, ahead of autoplay recommendations.
-            p.queue_seeded = true
-            for uri in p.expected { p.s.queue(uri) }
-            p.queue_checked = 0
-            return
+
         }
     }
     if !p.remote && !p.expected.is_empty() && !p.queue_warned && std.sys.Clock.now() - p.began_at > 8_000_000_000 {
@@ -473,7 +465,12 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     }
     // talk() emits queue events before its final Now. Associate the last
     // snapshot with that song only after processing the entire batch.
-    if p.begun && p.s.now().active && p.s.now().uri == p.real {
+    let current = p.s.now()
+    if p.begun && current.active && current.uri == p.real {
+        if p.remote && p.queue_shuffle != .Some(current.shuffle) {
+            p.queue_shuffle = .Some(current.shuffle)
+            let _ = told.try_send(.SharedShuffle { ticket: p.ticket, on: current.shuffle })
+        }
         if was_begun && was_track == p.real && upcoming is .Some(q) { p.queue_seen(q, told) }
         let now = std.sys.Clock.now()
         if now - p.queue_checked >= 2_000_000_000 {
@@ -508,7 +505,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     if p.begun && p.on {
         p.from_ms = p.place()
         let n = p.s.now()
-        if !p.remote && (p.expected.is_empty() || p.queue_warned) && p.queued.is_empty() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
+        if !p.remote && !p.sharing && p.queued.is_empty() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
             p.queued = uri.clone()
             p.s.queue(uri)
         }
@@ -604,11 +601,16 @@ pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToS
                 .Navigate { ticket, forward } => if p.remote && p.ticket == ticket {
                     if forward { p.s.next() } else { p.s.previous() }
                 }
+                .ToggleShuffle(ticket) => if p.remote && p.ticket == ticket {
+                    p.s.shuffle(!p.s.now().shuffle)
+                    p.queue_checked = 0
+                }
                 .LocalQueue(ticket) => if p.ticket == ticket {
                     p.remote = false
                     p.sharing = false
                     p.expected = []
                     p.queue_sent = .None
+            p.queue_shuffle = .None
                 }
                 .Player(m) => if m is .Order { o, nth } {
                     p.nth = nth
