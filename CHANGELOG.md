@@ -1,3 +1,18 @@
+# Yummysic 0.3.2
+
+- On exit, Yummysic saves the latest queue, playback position and volume after pending checkpoints finish. If the final write fails, the previous playback checkpoint is kept.
+
+## Upgrade
+
+Quit Yummysic from the tray. Verify the downloaded package before installing.
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+sudo pacman -U ./yummysic-omarchy-0.3.2-1-x86_64.pkg.tar.zst
+```
+
+For the portable build, extract `yummysic-0.3.2-x86_64.tar.gz` and run `./yummysic/start`.
+
 # Yummysic 0.3.1
 
 - MPRIS now publishes artwork from the local cache and clears the previous cover when the track changes.
