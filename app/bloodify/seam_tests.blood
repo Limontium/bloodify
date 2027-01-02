@@ -1,0 +1,46 @@
+namespace bloodify
+
+test "delayed checkpoints cannot replace the final queue, volume or position" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/yummysic-save-${std.sys.Clock.now()}"
+        std.sys.Fs.make_dir_all(dir)?
+        defer {
+            for name in ["state.json", "place.json", "library.json"] { let _ = std.sys.Fs.remove("$dir/$name") ?? {} }
+            let _ = std.sys.Fs.remove(dir) ?? {}
+        }
+        let saves: std.sync.Channel<Snapshot> = std.sync.Channel.unbounded()
+        defer std.sync.Channel.release(move saves)
+
+        let s = State {}
+        let songs: Vec<Song> = [Song { uri: "file:/synthetic-first.wav" }, Song { uri: "file:/synthetic-old.wav" }, Song { uri: "file:/synthetic-new.wav" }]
+        s.restore(Saved { taper: 1, songs: songs.clone(), context: [songs[0].uri.clone(), songs[1].uri.clone()], now: songs[0].uri.clone(), at_ms: 1000, volume: 0.25 })
+        assert saves.try_send(Snapshot { path: "$dir/state.json", text: std.json.encode(s.saved()) }) is .Ok(_)
+        assert saves.try_send(Snapshot { path: "$dir/place.json", text: std.json.encode(Standing { uri: songs[0].uri.clone(), at_ms: 2000, volume: 0.25 }) }) is .Ok(_)
+
+        s.restore(Saved { taper: 1, songs: songs.clone(), context: [songs[0].uri.clone(), songs[2].uri.clone()], now: songs[0].uri.clone(), at_ms: 5000, volume: 0.5 })
+        std.sync.Channel.close(saves)
+        save_on(saves)
+        assert std.sys.Fs.exists("$dir/place.json")?
+        s.ended(dir)
+        let restored = State.started(dir).saved()
+        assert restored.context == [songs[0].uri.clone(), songs[2].uri.clone()]
+        assert restored.at_ms == 5000
+        assert restored.volume == 0.5
+        assert !std.sys.Fs.exists("$dir/place.json")?
+    }
+}
+
+test "a failed final state write preserves the playback checkpoint" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/yummysic-save-${std.sys.Clock.now()}"
+        std.sys.Fs.make_dir_all("$dir/state.json")?
+        defer {
+            for name in ["state.json", "place.json", "library.json"] { let _ = std.sys.Fs.remove("$dir/$name") ?? {} }
+            let _ = std.sys.Fs.remove(dir) ?? {}
+        }
+        let checkpoint = std.json.encode(Standing { uri: "file:/synthetic.wav", at_ms: 2000, volume: 0.25 })
+        std.sys.Fs.write_atomic("$dir/place.json", checkpoint)?
+        State {}.ended(dir)
+        assert std.sys.Fs.read_text("$dir/place.json")? == checkpoint
+    }
+}

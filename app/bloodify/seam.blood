@@ -13,11 +13,33 @@ pub fn State.started(dir: str) -> State needs { std.sys.Fs, std.sys.Clock } {
     s
 }
 
-/// Written down at a proper goodbye.
-pub fn State.ended(s: State, dir: str) needs { std.sys.Fs } {
-    let _ = std.sys.Fs.remove("$dir/place.json") ?? {}
-    std.sys.Fs.write_atomic("$dir/state.json", std.json.encode(s.saved())) ?? {}
-    std.sys.Fs.write_atomic("$dir/library.json", std.json.encode(s.kept())) ?? {}
+pub struct Snapshot { pub path: str, pub text: str }
+
+/// A single writer keeps checkpoints in the order they were taken.
+pub fn save_on(inbox: std.sync.Channel<Snapshot>) needs { std.sys.Fs, std.sys.Stdio } {
+    loop {
+        if (try inbox.recv()).ok() is .Some(x) {
+            std.sys.Fs.write_atomic(x.path, x.text) ?? {
+                std.sys.Stdio.eprintln("yummysic: could not write a playback checkpoint")
+            }
+        } else { return }
+    }
+}
+
+/// Written down after the checkpoint writer has finished.
+pub fn State.ended(s: State, dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if (try std.sys.Fs.write_atomic("$dir/state.json", std.json.encode(s.saved()))).ok() is .Some(_) {
+        if std.sys.Fs.exists("$dir/place.json") ?? true {
+            let _ = std.sys.Fs.remove("$dir/place.json") ?? {
+                std.sys.Stdio.eprintln("yummysic: could not remove the previous playback checkpoint")
+            }
+        }
+    } else {
+        std.sys.Stdio.eprintln("yummysic: could not save playback state on exit")
+    }
+    std.sys.Fs.write_atomic("$dir/library.json", std.json.encode(s.kept())) ?? {
+        std.sys.Stdio.eprintln("yummysic: could not save the library on exit")
+    }
 }
 
 /// Writes down where things stand, so that a crash loses little.
@@ -37,7 +59,7 @@ pub fn Keeper.new(s: State) -> Keeper { Keeper { kept_rev: s.lib.rev } }
 /// Whether the person has done nothing for two seconds.
 pub fn Keeper.is_quiet(l: Keeper, t: u64) -> bool { t - l.stirred_at >= 2_000_000_000 }
 
-pub fn Keeper.turn(mut l: Keeper, s: State, dir: str, chores: std.sync.Channel<Chore>, t: u64) {
+pub fn Keeper.turn(mut l: Keeper, s: State, dir: str, saves: std.sync.Channel<Snapshot>, t: u64) {
     // Not while the person is at it: writing it all out takes a few ms.
     if s.stirs != l.stirs {
         l.stirs = s.stirs
@@ -48,7 +70,7 @@ pub fn Keeper.turn(mut l: Keeper, s: State, dir: str, chores: std.sync.Channel<C
     if s.playing != 0 && (s.play.on || s.stirs != l.placed) && t - l.placed_at > 5_000_000_000 && s.song_now() is .Some(x) {
         l.placed_at = t
         l.placed = s.stirs
-        let _ = chores.try_send(.Files(.Keep { path: "$dir/place.json", text: std.json.encode(Standing { uri: x.uri.clone(), at_ms: s.play.at_ms, place_in: if s.queue.now is .Some(e) { e.place } else { 0 }, from: s.queue.from.clone(), volume: s.volume.to_f64() }) }))
+        let _ = saves.try_send(Snapshot { path: "$dir/place.json", text: std.json.encode(Standing { uri: x.uri.clone(), at_ms: s.play.at_ms, place_in: if s.queue.now is .Some(e) { e.place } else { 0 }, from: s.queue.from.clone(), volume: s.volume.to_f64() }) })
     }
     if !l.is_quiet(t) { return }
     // Another queue is written down soon: a place in it means nothing without it.
@@ -57,12 +79,12 @@ pub fn Keeper.turn(mut l: Keeper, s: State, dir: str, chores: std.sync.Channel<C
         l.queue = queue
         l.saved_at = t
         l.unsaved = false
-        let _ = chores.try_send(.Files(.Keep { path: "$dir/state.json", text: std.json.encode(s.saved()) }))
+        let _ = saves.try_send(Snapshot { path: "$dir/state.json", text: std.json.encode(s.saved()) })
     }
     if s.lib.rev != l.kept_rev && t - l.kept_at > 120_000_000_000 && !(s.who is .Asking) && !s.lib.is_waiting() {
         l.kept_rev = s.lib.rev
         l.kept_at = t
-        let _ = chores.try_send(.Files(.Keep { path: "$dir/library.json", text: std.json.encode(s.kept()) }))
+        let _ = saves.try_send(Snapshot { path: "$dir/library.json", text: std.json.encode(s.kept()) })
     }
 }
 
