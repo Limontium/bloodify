@@ -634,7 +634,6 @@ pub enum News {
     /// Playlists that were looked at: which of the songs each has, and when something was last added to it.
     Where { ticket: u64, lists: Vec<(str, Vec<u64>, i64)>, done: bool }
     Looks(Vec<LookInfo>)
-    LookTrouble(str)
     KeysGiven(bool)
     Solo { state: SoloState, hears: Hears }
     SoloKeyBad

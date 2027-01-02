@@ -1,0 +1,44 @@
+/// Shader controls and cover colours shared with the web panel.
+namespace bloodify
+
+pub fn info(id: str, source: str, own: bool) -> LookInfo {
+    try {
+        let v = visuals.Visual.read(source)?
+        let sliders: Vec<Slider> = []
+        let colours = [p.default.contains("--cover") for p in v.sliders() if p.control is .Color]
+        if !colours.is_empty() { sliders.push(Slider { name: FROM_COVER.clone(), label: "Colours", min: 0.0, max: 1.0, step: 1.0, usual: if colours.any({ x => x }) { 1.0 } else { 0.0 }, options: ["Its own", "From the cover"] }) }
+        for p in v.sliders() {
+            if p.control is .Toggle | .Choice {
+                let options: Vec<str> = if p.control is .Toggle { ["off", "on"] } else { p.options.clone() }
+                let usual = if p.control is .Toggle { if p.default == "true" { 1u64 } else { 0 } } else { options.find_index({ o => o == p.default }) ?? 0 }
+                sliders.push(Slider { name: p.name.clone(), label: if p.label.is_empty() { p.name.clone() } else { p.label.clone() }, min: 0.0, max: options.len().to_f32() - 1.0, step: 1.0, usual: usual.to_f32(), options })
+            }
+            if p.control is .Knob | .Int | .Angle {
+                sliders.push(Slider { name: p.name.clone(), label: if p.label.is_empty() { p.name.clone() } else { p.label.clone() }, min: p.min.to_f32(), max: p.max.to_f32(), step: p.step.to_f32(), usual: (std.num.parse_f64(p.default) ?? p.min).to_f32() })
+            }
+        }
+        LookInfo { id: id.clone(), name: v.name(), about: v.about(), own, sliders }
+    } catch { p => LookInfo { id: id.clone(), name: id.replace("own:", "").replace(".wgsl", ""), own, trouble: if p.line > 0 { "Line ${p.line}: ${p.what}" } else { p.what.clone() } } }
+}
+
+/// The settings a visual is packed with. Its colours come from the cover, or are its own, when the person said so.
+pub fn dressed(v: visuals.Visual, set: Vec<shader.Setting>, tokens: Vec<shader.Setting>) -> Vec<shader.Setting> {
+    let out = [x.clone() for x in set if x.name != FROM_COVER]
+    let .Some(i) = set.find_index({ x => x.name == FROM_COVER }) else { return out }
+    let on = set[i].value == "1"
+    let n: u64 = 0
+    for p in v.sliders() {
+        if !(p.control is .Color) { continue }
+        // The first of a visual's colours is its ground.
+        let want = if n == 0 { "--cover-dark" } else { "--cover-${(n - 1) % 3 + 1}" }
+        n += 1
+        if on && !p.default.contains("--cover") {
+            for t in tokens { if t.name == want { out.push(shader.Setting { name: p.name.clone(), value: t.value.clone() }) } }
+        } else if !on && p.default.contains("--cover") && p.default.contains("#") {
+            let at = p.default.find("#") ?? 0
+            if at + 7 > p.default.len() { continue }
+            out.push(shader.Setting { name: p.name.clone(), value: p.default[at..at + 7].clone() })
+        }
+    }
+    out
+}

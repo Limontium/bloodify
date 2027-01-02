@@ -1,5 +1,5 @@
 /// The visualizer of a page: the engine sends what sounds, the ear is here, and the page's graphics draw what it packs. What is
-/// chosen and how the sliders stand is in the state, as in the app; there the same is done by `screen.blood`.
+/// chosen and how the sliders stand is stored in the shared player state.
 namespace bloodify.panel
 
 /// So long after the music the picture stands still.

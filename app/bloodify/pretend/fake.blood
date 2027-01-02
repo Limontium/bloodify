@@ -61,7 +61,7 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
 namespace bloodify.fake
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, bloodify.DesktopCalls, bloodify.DesktopWindow, visuals.linux.Gpu, std.tasks.PoolTasks, sound.Linux, librespot.LinuxCalls, soloist.Linux, librespot.Web.Linux } {
+    provide { std.sys.Host, ui.WindowHost, bloodify.DesktopCalls, bloodify.DesktopWindow, std.tasks.PoolTasks, sound.Linux, librespot.LinuxCalls, soloist.Linux, librespot.Web.Linux } {
         let a = std.os.args()
         if a.len() < 3 { return 2 }
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
