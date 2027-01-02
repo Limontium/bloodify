@@ -1,3 +1,20 @@
+# Yummysic 0.3.1
+
+- MPRIS now publishes artwork from the local cache and clears the previous cover when the track changes.
+- F11 toggles fullscreen. Shortcut hints use Linux key names.
+- Removed unused macOS window and playback hooks and simplified Linux resize handling.
+
+## Upgrade
+
+Quit Yummysic from the tray. Verify the downloaded package before installing.
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+sudo pacman -U ./yummysic-omarchy-0.3.1-1-x86_64.pkg.tar.zst
+```
+
+For the portable build, extract `yummysic-0.3.1-x86_64.tar.gz` and run `./yummysic/start`.
+
 # Yummysic 0.3.0
 
 - If Soloist restarts during a Spotify Connect session, Yummysic waits for Spotify to restore playback. It keeps the last known position while waiting, then refreshes the shared queue from Spotify. Resume preserves the shared playback context.

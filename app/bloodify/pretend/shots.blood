@@ -253,7 +253,7 @@ priv fn screen_of(mut s: State, name: str) {
                 Choice { label: "Play next", symbol: "text.line.first.and.arrowtriangle.forward", act: .PlayNext }, Choice { label: "Add to the queue", symbol: "text.append", act: .InLine },
                 Choice { label: "Add to a playlist", symbol: "text.badge.plus", act: .AddTo }, Choice { label: "Like", symbol: "heart", act: .Like },
                 Choice { label: "Go to the album", symbol: "square.stack", act: .Album, line: true }, Choice { label: "Go to the artist", symbol: "person", act: .Artist }, Choice { label: "Start a radio", symbol: "dot.radiowaves.left.and.right", act: .Radio },
-                Choice { label: "Copy the link", symbol: "link", act: .CopyLink, line: true }, Choice { label: "Remove from this playlist", symbol: "trash", act: .Remove, keys: "⌫", line: true, grave: true }] })
+                Choice { label: "Copy the link", symbol: "link", act: .CopyLink, line: true }, Choice { label: "Remove from this playlist", symbol: "trash", act: .Remove, keys: "Del", line: true, grave: true }] })
         }
         "palette" => s.palette = .Some(Palette { text: "la", at: 1, found: [
             Hit { label: "Lyrics", note: "Show", symbol: "quote.bubble", keys: "L", msg: .Nothing }, Hit { label: "late night, red light", note: "Playlist", cover: pretend_cover(0), msg: .Nothing },

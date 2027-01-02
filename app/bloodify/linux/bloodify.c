@@ -40,13 +40,8 @@ static _Atomic uint64_t g_host = 0;
 static _Atomic bool g_visible = true;
 static _Atomic bool g_pending = false;
 
-static void (*_Atomic g_hook)(void) = NULL;
-void bl_hook(void (*f)(void)) { atomic_store(&g_hook, f); }
-
 // One wake at a time is enough: the window looks at everything when it comes round.
 void bl_wake(void) {
-    void (*f)(void) = atomic_load(&g_hook);
-    if (f) f();
     uint64_t h = atomic_load(&g_host);
     if (h && !atomic_exchange(&g_pending, true)) {
         (void)blood_ui_post_event(h, 0x5001, 0, 0, 0);
@@ -338,15 +333,6 @@ static bool run_read_stdout(char *const argv[], char *buf, size_t cap, size_t *o
 
 // ---- window lifecycle & platform hooks
 
-void bl_before(void) {}
-int32_t bl_follow(void) { return 0; }
-int32_t bl_live(void) { return 0; }
-
-void bl_size(double *w, double *h) {
-    if (w) *w = 0.0;
-    if (h) *h = 0.0;
-}
-
 static void mpris_start(void);
 
 int32_t bl_setup(uint64_t host) {
@@ -410,24 +396,15 @@ int32_t bl_alone(void) {
     return 1;
 }
 
-void bl_lights(int32_t on) { (void)on; }
-void bl_drag(int32_t twice) { (void)twice; }
 void bl_fullscreen(void) {
     uint64_t h = atomic_load(&g_host);
     if (h) (void)blood_ui_toggle_fullscreen(h);
 }
-void bl_hide_pointer(void) {}
 
 void bl_front(void) {
     if (bl_testing) bl_testing = 1;
     say(TRAY_SHOW, 0.0);
 }
-
-int32_t bl_still(void) { return 0; }
-void bl_busy(int32_t on) { (void)on; }
-
-// On Linux, MPRIS2 `PropertiesChanged` is emitted from `bl_now`.
-void bl_playing(void) {}
 
 // ---- clipboard & Soloist key watching
 
@@ -646,9 +623,8 @@ typedef struct {
     double at_mono;
     uint64_t track_seq;
     int32_t state;
-    uint8_t *art_rgba;
-    size_t art_len;
-    uint32_t art_side;
+    uint64_t art_ticket;
+    gchar *art_uri;
 } NowMeta;
 
 static pthread_mutex_t g_now_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -669,9 +645,12 @@ static void copy_bounded(char *dst, size_t cap, const uint8_t *src, uint64_t n) 
 
 static void mpris_notify_changed(void);
 
-void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, const uint8_t *album, uint64_t an, double length, double at, int32_t state) {
+void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, const uint8_t *album, uint64_t an, double length, double at, int32_t state, uint64_t ticket) {
     bool changed = false;
     pthread_mutex_lock(&g_now_mu);
+    bool new_track = ticket != g_now.art_ticket;
+    if (new_track || state == 0) g_clear_pointer(&g_now.art_uri, g_free);
+    g_now.art_ticket = ticket;
     if (state == 0) {
         changed = g_now.state != 0 || g_now.name[0] != '\0';
         g_now.name[0] = '\0';
@@ -686,7 +665,7 @@ void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, co
         copy_bounded(new_name, sizeof(new_name), name, nn);
         copy_bounded(new_by, sizeof(new_by), by, bn);
         copy_bounded(new_album, sizeof(new_album), album, an);
-        bool track_changed = strcmp(g_now.name, new_name) != 0 ||
+        bool track_changed = new_track || strcmp(g_now.name, new_name) != 0 ||
                              strcmp(g_now.by, new_by) != 0 ||
                              strcmp(g_now.album, new_album) != 0 ||
                              g_now.length != length;
@@ -707,22 +686,22 @@ void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, co
     if (changed) mpris_notify_changed();
 }
 
-void bl_art(const uint8_t *rgba, uint64_t n, uint32_t side) {
+// A worker can finish after a skip or stop. Only publish the current track's file.
+void bl_art(uint64_t ticket, const uint8_t *path, uint64_t n) {
+    if (!path || !n) return;
+    gchar *file = g_strndup((const char *)path, n);
+    gchar *uri = g_file_test(file, G_FILE_TEST_IS_REGULAR) ? g_filename_to_uri(file, NULL, NULL) : NULL;
+    g_free(file);
+    if (!uri) return;
     pthread_mutex_lock(&g_now_mu);
-    free(g_now.art_rgba);
-    g_now.art_rgba = NULL;
-    g_now.art_len = 0;
-    g_now.art_side = 0;
-    if (rgba && side > 0 && side <= 4096 && n == (uint64_t)side * (uint64_t)side * 4u) {
-        uint8_t *copy = (uint8_t *)malloc((size_t)n);
-        if (copy) {
-            memcpy(copy, rgba, (size_t)n);
-            g_now.art_rgba = copy;
-            g_now.art_len = (size_t)n;
-            g_now.art_side = side;
-        }
+    bool changed = g_now.state && ticket == g_now.art_ticket && g_strcmp0(g_now.art_uri, uri) != 0;
+    if (changed) {
+        g_free(g_now.art_uri);
+        g_now.art_uri = uri;
     }
     pthread_mutex_unlock(&g_now_mu);
+    if (changed) mpris_notify_changed();
+    else g_free(uri);
 }
 
 static const gchar g_mpris_xml[] =
@@ -805,6 +784,8 @@ static GVariant *mpris_build_metadata(void) {
     memcpy(name, g_now.name, sizeof(name));
     memcpy(by, g_now.by, sizeof(by));
     memcpy(album, g_now.album, sizeof(album));
+    if (state && name[0] && g_now.art_uri)
+        g_variant_builder_add(&b, "{sv}", "mpris:artUrl", g_variant_new_string(g_now.art_uri));
     pthread_mutex_unlock(&g_now_mu);
 
     char track_id[96];

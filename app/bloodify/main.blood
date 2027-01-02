@@ -54,12 +54,9 @@ struct Lines {
     solo_nth: u64 = 0
     keeper: Keeper
     forgetter: Forgetter = Forgetter {}
-    lights: bool = true
-    pointer: bool = true
-    busy: bool = false
     /// What Now Playing shows: the playing and whether it runs.
     shown: (u64, bool, u32)
-    shown_uri: str = ""
+    art_ticket: u64 = 0
     shown_at: i64 = 0
     shown_since: u64 = 0
     /// Much came in, and what it was made from is free again.
@@ -137,7 +134,6 @@ priv fn window_loop(
     painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, each: (u64, State) -> bool,
 ) -> u8 needs { DesktopCalls, DesktopWindow, visuals.linux.Gpu, ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     let bare = mode.quiet && !mode.window
-    DesktopWindow.before()
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
     let kind: Type = .SerifGeist
@@ -153,19 +149,8 @@ priv fn window_loop(
     let pulled = false
     let ticked: i64 = 0
     let zoomed: f32 = 1.0
-    let followed = false
     let base: (u64, f64, u64) = (0, 0.0, 0)
     loop {
-        // What is drawn in one round is shown at the start of the next: AppKit goes on after both.
-        followed = !followed && DesktopWindow.follow() != 0
-        let live = if dressed && !bare { DesktopWindow.live() } else { 0 }
-        if live == 2 { r.invalidate(ui.app.MAIN) }
-        if dressed && !bare {
-            let (w, h) = (0.0f64, 0.0f64)
-            DesktopWindow.size(mut w, mut h)
-            let (w, h) = ((w / s.zoom.to_f64()).to_f32(), (h / s.zoom.to_f64()).to_f32())
-            if w >= 1.0 && (w != s.w || h != s.h) { on(mut s, .Resized { w, h, focused: s.focused, scale: s.scale }, mut ui.Cmds.new<Msg>()) }
-        }
         let t = std.sys.Clock.now()
         let n = now.with { mut x => x }
         s.place_told(n, if s.solo.now { l.solo_nth } else { l.hands.nth }, t)
@@ -186,8 +171,9 @@ priv fn window_loop(
             let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_ui_scale((s.zoom * 1000.0 + 0.5).to_u64()) }
             r.invalidate(ui.app.MAIN)
         }
-        s.today_ms = std.time.wall_ns() / 1_000_000
-        s.hour = if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
+        let wall = std.time.wall_ns()
+        s.today_ms = wall / 1_000_000
+        s.hour = if (try std.time.local(std.time.Timestamp { ns: wall })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
         let tick = if !mode.hidden && DesktopCalls.visible() != 0 { s.tick_ms() } else { 0 }
         if look.wide_since > 0 {
             look.wide = std.f32.min(((t - look.wide_since) / 1_000_000).to_f32() / 220.0, 1.0)
@@ -320,23 +306,18 @@ priv fn window_loop(
         // Pictures
         let ps: Vec<Painted> = []
         let _ = painted.drain(mut ps)
-        let song_cover = if s.song_now() is .Some(x) { x.cover.clone() } else { "" }
         for p in move ps {
             match move p {
                 .Missing(w) => look.covers.missing(w)
                 .Here(x) => {
-                    if x.want.big() && x.want.url == song_cover && !mode.quiet {
-                        DesktopWindow.art(x.pixels, x.side)
-                        l.shown = (0, true, 0)
-                    }
                     if look.covers.has(x.want) { continue }
                     // The open page's picture comes out softly when there was none before.
-                    if s.place is .List(_) && x.want.url == first_of(s.page_cover(look)) && look.covers.tint(x.want.url) is .None && DesktopWindow.still() == 0 {
+                    if s.place is .List(_) && x.want.url == first_of(s.page_cover(look)) && look.covers.tint(x.want.url) is .None {
                         look.fade = 0.0
                         look.fade_since = t
                     }
                     let tall = if x.tall > 0 { x.tall } else { x.side }
-                    if x.want.wide() && DesktopWindow.still() == 0 {
+                    if x.want.wide() {
                         look.wide = 0.0
                         look.wide_since = t
                     }
@@ -368,8 +349,6 @@ priv fn window_loop(
                 .Fullscreen => DesktopWindow.fullscreen()
                 .Copy(x) => DesktopWindow.copy_text(x)
                 .Folder => DesktopWindow.folder()
-                .DragWindow => DesktopWindow.drag(0)
-                .ZoomWindow => DesktopWindow.drag(1)
                 .Reveal(x) => if !x.is_empty() { DesktopWindow.reveal(x) }
                 .Say(_) => {}
                 .Browse(url) => DesktopCalls.browse(url)
@@ -386,14 +365,6 @@ priv fn window_loop(
                 }
                 .Details => DesktopWindow.details(if s.halt is .Some(h) { h.why } else { "" })
             }
-        }
-        if !mode.quiet { l.follow(s) }
-
-        if s.play.on != l.busy && !bare {
-            l.busy = s.play.on
-            DesktopWindow.busy(if l.busy { 1 } else { 0 })
-            // Whoever began last plays: Yummysic inside Pi Roam pauses, and we do when it begins.
-            if l.busy && !mode.quiet { DesktopWindow.playing() }
         }
         if !mode.quiet { l.tell_desktop(s, chores, t) }
         l.keeper.turn(s, d.state, chores, t)
@@ -446,16 +417,6 @@ fn State.tick_ms(s: State) -> i64 {
     if s.lyric_sweep() && s.words is .Timed(_) { 33 } else { 250 }
 }
 
-/// Keep the display awake while the visualizer controls are hidden.
-priv fn Lines.follow(mut l: Lines, s: State) needs { DesktopWindow } {
-    let lights = !s.stage || s.awake
-    if lights != l.lights {
-        l.lights = lights
-        DesktopWindow.lights(if lights { 1 } else { 0 })
-        if !lights { DesktopWindow.hide_pointer() }
-    }
-}
-
 /// A slow player, for tests.
 priv fn pass_late(ms: u64, from: std.sync.Channel<ToPlayer>, to: std.sync.Channel<ToPlayer>) needs { std.sys.Clock } {
     loop {
@@ -487,11 +448,14 @@ priv fn Lines.tell_desktop(mut l: Lines, s: State, chores: std.sync.Channel<Chor
     let ought = l.shown_at + (if s.play.on { ((t - l.shown_since) / 1_000_000).to_i64() } else { 0 })
     let jumped = (at - ought).abs() > 1500
     if is == l.shown && !jumped { return }
+    let changed = is.0 != l.shown.0 || is.2 != l.shown.2
+    if changed { l.art_ticket += 1 }
     if s.song_now() is .Some(x) {
-        if l.shown_uri != x.uri && !x.cover.is_empty() { let _ = chores.try_send(.Paint(Want { url: x.cover.clone(), side: 416 })) }
-        l.shown_uri = x.uri.clone()
-        DesktopWindow.now(x.name, x.by, x.album, x.ms.to_f64() / 1000.0, at.to_f64() / 1000.0, if s.play.on { 1 } else { 2 })
-    } else { DesktopWindow.now("", "", "", 0.0, 0.0, 0) }
+        DesktopWindow.now(x.name, x.by, x.album, x.ms.to_f64() / 1000.0, at.to_f64() / 1000.0, if s.play.on { 1 } else { 2 }, l.art_ticket)
+        if changed && (x.cover.starts_with("https://") || x.cover.starts_with("file:")) {
+            let _ = chores.try_send(.Artwork { ticket: l.art_ticket, url: x.cover.clone() })
+        }
+    } else { DesktopWindow.now("", "", "", 0.0, 0.0, 0, l.art_ticket) }
     l.shown = is
     l.shown_at = at
     l.shown_since = t

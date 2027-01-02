@@ -651,9 +651,9 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
 /// The key that does the same, for the tooltips.
 fn key_of(label: str) -> str {
     match label {
-        "Play" | "Pause" => "Space", "Next" => "⌘→", "Previous" => "⌘←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
-        "Visualizer" | "Back to the library" => "V", "Commands" => "⌘K", "New playlist" => "⌘N", "Find in this list" => "⌘F", "Back" => "⌘[", "Forward" => "⌘]", "Full screen" => "⌃⌘F", "Lyrics timing" => "O",
-        "Delete" => "⌫", "Settings" => "⌘,", _ => "",
+        "Play" | "Pause" => "Space", "Next" => "Ctrl+→", "Previous" => "Ctrl+←", "Shuffle" | "Shuffle is on" => "S", "Repeat" => "R", "Mute" => "M", "Add to playlist" => "A", "Lyrics" => "L", "Queue" => "Q", "Equalizer" => "E", "Now playing" => "P",
+        "Visualizer" | "Back to the library" => "V", "Commands" => "Ctrl+K", "New playlist" => "Ctrl+N", "Find in this list" => "Ctrl+F", "Back" => "Ctrl+[", "Forward" => "Ctrl+]", "Full screen" => "F11", "Lyrics timing" => "O",
+        "Delete" => "Del", "Settings" => "Ctrl+,", _ => "",
     }
 }
 

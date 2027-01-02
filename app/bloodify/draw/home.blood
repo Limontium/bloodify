@@ -64,7 +64,7 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
                 v.on_key(.Enter, ui.Mods {}, .AskedPick)
             }
             if !q.is_empty() { icon(mut v, s.way(), "x", "xmark.circle.fill", "Clear", 28.0, 13.0, FAINT, .Query("")) } else if !s.asking && s.ask_w() > 200.0 {
-                word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa8aeb5))
+                word(mut v, "k", s.key_here("Ctrl+L"), type_of(13.0, MEDIUM, 0xa8aeb5))
                 v.spacer("e", px(8.0), px(1.0))
             }
         }
@@ -134,7 +134,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { key_on("How large everything is. ⌘ + and ⌘ − do the same, ⌘ 0 is as it was") })
+            setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { "How large everything is. Ctrl + and Ctrl − do the same, Ctrl 0 is as it was" })
             let z = s.zoom_held ?? s.zoom
             v.text_box("n", "${std.f32.round(z * 100.0).to_u64()} %", px(56.0), px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
             slider_held(mut v, s.way(), "z", "Size", z - 0.8, 150.0) { x, pulled => if pulled { .ZoomHold(0.8 + x) } else { .ZoomTo(0.8 + x) } }
@@ -189,6 +189,6 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
 
 /// Every key and what it does, as Settings and the sheet of keys write them.
 fn all_keys(s: State) -> Vec<(str, str)> {
-    let all = [("V", "The visualizer, and back"), ("⌘ +  ⌘ −  ⌘ 0", "Larger, smaller, as it was"), ("Space", "Play and pause"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("← →", "5 seconds back, 5 on"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("⌘ K", "Every command, every playlist"), ("⌘ L", "Search"), ("⌘ [  ⌘ ]", "Back, forward"), ("⌘ F", "Find in this list, or search"), ("L  Q  E", "Lyrics, queue, equalizer"), ("S  R  M", "Shuffle, repeat, mute"), ("A", "Add the song to a playlist"), ("⌘ Z", "Undo"), ("?", "All keys")]
+    let all = [("V", "The visualizer, and back"), ("Ctrl +  −  0", "Larger, smaller, as it was"), ("Space", "Play and pause"), ("Ctrl ←  →", "The song before, the next song"), ("← →", "5 seconds back, 5 on"), ("Ctrl ↑  ↓", "Louder, quieter"), ("Ctrl+K", "Every command, every playlist"), ("Ctrl+L", "Search"), ("Ctrl [  ]", "Back, forward"), ("Ctrl+F", "Find in this list, or search"), ("L  Q  E", "Lyrics, queue, equalizer"), ("S  R  M", "Shuffle, repeat, mute"), ("A", "Add the song to a playlist"), ("Ctrl+Z", "Undo"), ("?", "All keys")]
     [(s.key_here(k), t.clone()) for (k, t) in all if !s.key_here(k).is_empty()]
 }

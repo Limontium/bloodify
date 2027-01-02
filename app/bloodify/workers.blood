@@ -6,7 +6,7 @@ pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens:
 pub enum Painted { Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this computer.
-pub enum Chore { LookupWords(Lookup), Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { LookupWords(Lookup), Paint(Want), Artwork { ticket: u64, url: str }, Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
 pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, DesktopCalls } {
@@ -19,6 +19,17 @@ pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.
         if move got is .Some(c) {
             busy = true
             match move c {
+                .Artwork { ticket, url } => {
+                    // MPRIS can use the encoded file directly, without resizing a UI texture.
+                    if (try picture_bytes(dir, made_up, url)).ok() is .Some(bytes) && !bytes.is_empty() {
+                        let path = picture_path(dir, url)
+                        if url.starts_with("file:") {
+                            try { std.sys.Fs.write_atomic(path, bytes)? } catch { _ => continue }
+                        }
+                        DesktopCalls.art(ticket, path)
+                    }
+                    continue
+                }
                 .Paint(w) => {
                     let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => Painted.Missing(w.clone()) }
                     let _ = out.try_send(made)
@@ -71,6 +82,11 @@ pub fn pic_of(move img: image.Image, w: Want) -> Pic fails { NoPicture } {
     Pic { want: w.clone(), tokens: visuals.cover_tokens(small.pixels), pixels: small.pixels, side: w.side }
 }
 
+priv fn picture_path(dir: str, url: str) -> str {
+    let name = std.enc.hex_str(std.crypto.sha256(url))
+    "$dir/${name[0..32]}"
+}
+
 pub fn picture_bytes(dir: str, made_up: str, url: str) -> Vec<u8> needs { librespot.Web, librespot.Journal, std.sys.Fs } fails { NoPicture } {
     if url.starts_with("pretend:") { return try { std.sys.Fs.read("$made_up/${url.replace("pretend:", "")}.jpg")? } catch { _ => fail NoPicture {} } }
     if url.starts_with("file:") {
@@ -79,8 +95,7 @@ pub fn picture_bytes(dir: str, made_up: str, url: str) -> Vec<u8> needs { libres
         fail NoPicture {}
     }
     if !url.starts_with("https://") { fail NoPicture {} }
-    let name = std.enc.hex_str(std.crypto.sha256(url))
-    let path = "$dir/${name[0..32]}"
+    let path = picture_path(dir, url)
     let kept = (try std.sys.Fs.read(path)).ok() ?? []
     if !kept.is_empty() { return kept }
     let r = try { librespot.fetch(librespot.Request { url: url.clone() }, "fetching a picture")? } catch { _ => fail NoPicture {} }

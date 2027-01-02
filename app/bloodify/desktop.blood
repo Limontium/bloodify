@@ -3,6 +3,7 @@ namespace bloodify
 
 /// What every thread may call.
 pub shareable extern service DesktopCalls {
+    fn art(ticket: u64, path: [u8]) = "bl_art"
     fn wake() = "bl_wake"
     fn visible() -> i32 = "bl_visible"
     fn browse(url: [u8]) = "bl_browse"
@@ -21,37 +22,21 @@ pub layer Trail: librespot.Journal needs { DesktopCalls } { fn note(line: str) {
 /// What only the window's thread may.
 pub extern service DesktopWindow {
     fn host(h: u64) = "bl_host"
-    fn before() = "bl_before"
-    /// While AppKit keeps the thread to itself (an edge of the window is pulled), lets it go on until it needs a round of
-    /// ours, and answers 1; otherwise 0.
-    fn follow() -> i32 = "bl_follow"
-    /// An edge of the window is being pulled.
-    fn live() -> i32 = "bl_live"
-    fn size(mut w: f64, mut h: f64) = "bl_size"
     fn setup(host: u64) -> i32 = "bl_setup"
     fn alone() -> i32 = "bl_alone"
     fn awake() = "bl_awake"
     fn next(mut value: f64) -> i32 = "bl_next"
     fn path(mut out: [u8]) -> u64 = "bl_path"
-    fn now(name: [u8], by: [u8], album: [u8], length: f64, at: f64, state: i32) = "bl_now"
-    fn art(rgba: [u8], side: u32) = "bl_art"
-    fn lights(on: i32) = "bl_lights"
-    fn drag(twice: i32) = "bl_drag"
+    fn now(name: [u8], by: [u8], album: [u8], length: f64, at: f64, state: i32, ticket: u64) = "bl_now"
     fn fullscreen() = "bl_fullscreen"
-    fn hide_pointer() = "bl_hide_pointer"
     fn copy_text(s: [u8]) = "bl_copy"
     /// The person goes to copy a key now; and what they copied since, if it is one. It is read once.
     fn key_watch() = "bl_key_watch"
     fn key_copied(mut out: [u8]) -> u64 = "bl_key_copied"
-    /// The person wants less to move.
-    fn still() -> i32 = "bl_still"
     /// Copies what helps to find out why nothing plays.
     fn details(why: [u8]) = "bl_details"
     fn reveal(s: [u8]) = "bl_reveal"
     fn folder() = "bl_folder"
-    fn busy(on: i32) = "bl_busy"
-    /// Tells the other Bloodify on this computer that this one plays now.
-    fn playing() = "bl_playing"
     fn resources(mut out: [u8]) -> u64 = "bl_resources"
     /// Linux only: whether there is an icon in the tray, and that the window was put away or is back.
     fn tray() -> i32 = "bl_tray"

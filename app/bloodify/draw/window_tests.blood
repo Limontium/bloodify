@@ -355,15 +355,15 @@ test "in the panel only keys that work there are named; the app names them all" 
     let app = State {}
     let panel = State { in_panel: true }
     let named = [h.keys.clone() for h in commands(panel) if !h.keys.is_empty()]
-    assert named == [key_on(k) for k in ["Space", "V", "⌘→", "⌘←", "S", "R", "P", "L", "Q", "E", "/", "M", "⌘Z", "⌃⌘F", "?"]]
+    assert named == ["Space", "V", "Ctrl+→", "Ctrl+←", "S", "R", "P", "L", "Q", "E", "/", "M", "Ctrl+Z", "F11", "?"]
     // The commands themselves are all there.
     assert commands(panel).len() == commands(app).len() && [h.label.clone() for h in commands(panel)] == [h.label.clone() for h in commands(app)]
     for label in ["New playlist", "Back", "Forward", "Settings"] { assert panel.key_here(key_of(label)).is_empty() && !app.key_here(key_of(label)).is_empty() }
-    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == key_on("⌘K")
-    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Lyrics timing", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_on(key_of(label)) }
+    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == "Ctrl+K"
+    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Lyrics timing", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_of(label) }
     // As Settings writes them.
-    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == key_on("⌘ ↑  ⌘ ↓") && app.key_here("⌘ K") == key_on("⌘ K")
-    assert key_on("⌘K") == "Ctrl+K" && key_on("⌘ ↑") == "Ctrl ↑" && key_on("⌃⌘F") == "F11"
+    assert panel.key_here("Ctrl+K") == "K" && panel.key_here("Ctrl +  −  0") == "" && panel.key_here("Ctrl ↑  ↓") == "Ctrl ↑  ↓" && app.key_here("Ctrl+K") == "Ctrl+K"
+    assert key_of("Full screen") == "F11" && key_of("Delete") == "Del"
 }
 
 test "a line of the words breaks where it may, whole, and no row is wider than the panel" {
@@ -445,7 +445,7 @@ test "Spotify's mirror of the Liked Songs doesn't stand beside them" {
     assert !s.lib.side.any({ x => x.uri == twin.uri }) && s.lib.side.any({ x => x.uri == LIKED })
 }
 
-test "the strip around the search field moves the window, the field doesn't" {
+test "the search field opens without sending window commands" {
     let look = a_look()
     defer look.close()
     let r = rig(look)
@@ -457,7 +457,7 @@ test "the strip around the search field moves the window, the field doesn't" {
     r.w.invalidate()
     r.turn(look, .Move { x: x + 120.0 + r.s.ask_w(), y: 28.0 })
     r.turn(look, .Down { x: x + 120.0 + r.s.ask_w(), y: 28.0 })
-    assert r.s.wishes.any({ w => w is .DragWindow })
+    assert r.s.wishes.is_empty()
 }
 
 test "a song that was started by itself or from a search names itself, a list its name" {
@@ -1087,4 +1087,29 @@ test "remote Soloist selection interrupts playback without starting the local ne
     assert !s.solo.remote_queue && s.ready is .Some(_)
     s.told(.RemoteQueue { ticket: 12, uri: "spotify:track:new", upcoming: [] }, mut cmds)
     assert s.queue.len() == 1
+}
+
+test "focus refreshes the sidebar once and resizing preserves the window scale" {
+    let s = pretend_state()
+    s.who = .In { name: "Test" }
+    s.focused = false
+    s.today_ms = 180_001
+    s.asks = []
+    for focused in [true, false, true] {
+        on(mut s, .Resized { w: 1050.0, h: 700.0, scale: 1.5, focused }, mut ui.Cmds.new<Msg>())
+    }
+    assert s.focused && s.w == 1050.0 && s.h == 700.0 && s.scale == 1.5
+    assert s.asks.len() == 1 && s.asks[0] is .Side
+    assert s.side_asked_ms == s.today_ms
+}
+
+test "F11 requests fullscreen and Ctrl F keeps its search binding" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.turn(look, .Key { key: .F { n: 11 } })
+    assert r.s.wishes.len() == 1 && r.s.wishes[0] is .Fullscreen
+    r.s.wishes = []
+    r.turn(look, .Key { key: ch('f'), mods: ui.Mods { cmd: true } })
+    assert r.s.wishes.is_empty() && r.s.filtering
 }

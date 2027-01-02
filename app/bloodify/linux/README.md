@@ -59,6 +59,19 @@ blood test visuals --timeout 300
 soloist/fake/test.sh
 ```
 
+## MPRIS artwork
+
+The player publishes a local file URI in `mpris:artUrl` once the cover is cached. Embedded artwork is saved in the covers cache in its original encoded format. Changing tracks clears the previous URI immediately. A late worker result cannot replace the current track’s artwork.
+
+Run the metadata test from the repository root. It uses temporary files and does not require a running D-Bus session.
+
+```bash
+clang -std=c17 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+  app/bloodify/linux/mpris_test.c $(pkg-config --cflags --libs gio-2.0 fontconfig) \
+  -o /tmp/yummysic-mpris-test
+/tmp/yummysic-mpris-test
+```
+
 ## The tray
 
 Where the desktop has a tray (StatusNotifierItem), closing the window puts Yummysic there and the music plays on. A click on the icon brings the window back, its menu has Quit, and Settings turns this off. Without a tray, closing the window ends Yummysic.

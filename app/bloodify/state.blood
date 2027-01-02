@@ -190,7 +190,6 @@ pub enum Msg {
     Quit
     Resized { w: f32, h: f32, focused: bool, scale: f32 }
     Fullscreen
-    Drag(bool)
     Tick
 }
 
@@ -480,7 +479,7 @@ pub struct State {
     /// How much larger than usual everything is.
     pub zoom: f32 = 1.0
     pub zoom_held: Option<f32> = .None
-    /// Drawn on a page inside another program, which keeps most keys with ⌘ for itself.
+    /// Drawn on a page inside another program, which keeps most keys with Ctrl for itself.
     pub in_panel: bool = false
     pub tip: Tip = Tip {}
     pub muted: bool = false
@@ -684,7 +683,7 @@ pub enum Order {
 
 /// For Linux.
 @derive(Eq)
-pub enum Wish { LookupWords(Lookup), Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
+pub enum Wish { LookupWords(Lookup), Fullscreen, Copy(str), Folder, Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
     PasteKey, WatchKey }
 
