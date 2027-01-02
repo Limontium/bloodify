@@ -104,12 +104,11 @@ pub fn picture_bytes(dir: str, made_up: str, url: str) -> Vec<u8> needs { libres
     r.body
 }
 
-pub enum ToFiles { Folders(Vec<str>), Words(str), Keep { path: str, text: str } }
+pub enum ToFiles { Folders(Vec<str>), Words(str) }
 
-/// Reads the folders of songs, or the words in a file, or writes what is to be kept.
+/// Reads the folders of songs, or the words in a file.
 priv fn files(m: ToFiles, news: std.sync.Channel<News>) needs { std.sys.Fs, std.tasks.Tasks } {
         match m {
-            .Keep { path, text } => std.sys.Fs.write_atomic(path, text) ?? {}
             .Words(uri) => {
                 let words: Words = .Missing
                 if (try sound.read_tags(uri.replace("file:", ""))).ok() is .Some(t) {

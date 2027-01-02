@@ -81,6 +81,8 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     defer std.sync.Channel.release(move library)
     let chores: std.sync.Channel<Chore> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move chores)
+    let saves: std.sync.Channel<Snapshot> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move saves)
     let painted: std.sync.Channel<Painted> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move painted)
     let solo: std.sync.Channel<ToSolo> = std.sync.Channel.unbounded()
@@ -104,21 +106,25 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { DesktopCalls.wake() } } }
         let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, library, news, told, now, ring) { DesktopCalls.wake() } }
+        let saver = fork { save_on(saves) }
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, solo, now, each)
+        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, saves, painted, solo, now, each)
 
-        s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
-        if !mode.quiet { DesktopWindow.leave() }
         let _ = deck.try_send(.Quit)
         let _ = library.try_send(.Quit)
         let _ = solo.try_send(.Quit)
         std.sync.Channel.close(chores)
         std.sync.Channel.close(late)
+        std.sync.Channel.close(saves)
+        // Drain earlier snapshots before writing the final one. The saver only does local I/O.
+        let _ = saver.join()
+        s.ended(d.state)
+        if !mode.quiet { DesktopWindow.leave() }
         let _ = t0.join()
         let _ = t1.join()
         let _ = t2.join()
@@ -131,7 +137,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, each: (u64, State) -> bool,
+    saves: std.sync.Channel<Snapshot>, painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, each: (u64, State) -> bool,
 ) -> u8 needs { DesktopCalls, DesktopWindow, visuals.linux.Gpu, ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     let bare = mode.quiet && !mode.window
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
@@ -367,7 +373,7 @@ priv fn window_loop(
             }
         }
         if !mode.quiet { l.tell_desktop(s, chores, t) }
-        l.keeper.turn(s, d.state, chores, t)
+        l.keeper.turn(s, d.state, saves, t)
         if l.keeper.is_quiet(t) && l.forgetter.turn(mut s) is .Some((lists, songs)) {
             let _ = library.try_send(.Forget { lists, songs })
             l.loose = true
