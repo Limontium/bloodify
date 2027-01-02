@@ -20,7 +20,7 @@ A change shows at once and is sent after. If Spotify refuses it, it is taken bac
 
 `linux/bloodify.c` provides MPRIS, tray integration, folder selection and clipboard access.
 
-`canvas.blood` renders through WebGPU on Vulkan. The window receives RGBA pixels.
+The desktop visualizer draws Album Art in `draw/stage.blood`. The web panel uses shader controls from `looks.blood`.
 
 See the [Linux guide](linux/README.md) for data and cache paths.
 

@@ -7,8 +7,6 @@ pub shareable extern service DesktopCalls {
     fn wake() = "bl_wake"
     fn visible() -> i32 = "bl_visible"
     fn browse(url: [u8]) = "bl_browse"
-    fn textures(w: u64, h: u64, mut out: [u64]) -> i32 = "bl_textures"
-    fn texture_free(t: u64) = "bl_texture_free"
     fn give_back() = "bl_give_back"
     fn step(what: [u8]) = "bl_step"
     fn qrc(xml: [u8], duration: u64, mut text: [u8], mut rows: [u64]) -> u64 = "bl_qrc"

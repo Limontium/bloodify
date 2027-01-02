@@ -12,7 +12,7 @@ Linux integration
 
 ## What it needs
 
-The x86_64 release includes wgpu-native and the fonts. Arch users need the system libraries listed in [the package recipe](../../../packaging/arch/PKGBUILD.in), a working Vulkan driver and a desktop session. The compiler and headers below are for source builds.
+The x86_64 release includes wgpu-native and the app fonts. Fontconfig also needs a system sans-serif font to initialize the renderer. The Arch package installs DejaVu Sans for this fallback. The portable build needs the system libraries listed in [the package recipe](../../../packaging/arch/PKGBUILD.in), a working Vulkan driver and a desktop session. The compiler and headers below are for source builds.
 
 x86-64, Wayland or X11, a Vulkan driver, PipeWire with WirePlumber, and [wgpu-native](https://github.com/gfx-rs/wgpu-native) 29. `zenity` or `kdialog` chooses folders; `wl-clipboard`, `xclip` or `xsel` copies.
 

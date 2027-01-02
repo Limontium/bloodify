@@ -66,7 +66,7 @@ struct Lines {
 }
 
 /// `each` is called in every round with the milliseconds since the start and answers whether to go on; tests use it.
-pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.LinuxCalls, soloist.Linux, std.sys.Process, DesktopCalls, DesktopWindow, ui.WindowHost, visuals.linux.Gpu, sound.Linux, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.LinuxCalls, soloist.Linux, std.sys.Process, DesktopCalls, DesktopWindow, ui.WindowHost, sound.Linux, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let began = std.sys.Clock.now()
     let d = dirs(mode)
     let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
@@ -138,7 +138,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
     saves: std.sync.Channel<Snapshot>, painted: std.sync.Channel<Painted>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, each: (u64, State) -> bool,
-) -> u8 needs { DesktopCalls, DesktopWindow, visuals.linux.Gpu, ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+) -> u8 needs { DesktopCalls, DesktopWindow, ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     let bare = mode.quiet && !mode.window
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
@@ -490,7 +490,7 @@ pub fn pretend_on(inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<New
 pub const KEEP_SONGS: u64 = 500_000_000
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Vault.Linux("Bloodify", false), soloist.Linux, ui.WindowHost, DesktopCalls, Trail, DesktopWindow, visuals.linux.Gpu } {
+    provide { std.sys.Host, std.tasks.PoolTasks, sound.Linux, librespot.LinuxCalls, librespot.Web.Linux, librespot.Vault.Linux("Bloodify", false), soloist.Linux, ui.WindowHost, DesktopCalls, Trail, DesktopWindow } {
         if DesktopWindow.alone() == 0 { return 0 }
         let songs = "${usual_dirs().1}/songs"
         provide { librespot.Disk.Linux(songs, KEEP_SONGS) } { run_app(Mode {}, { _ms, _s => true }) }

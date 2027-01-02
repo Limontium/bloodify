@@ -36,7 +36,7 @@ Use a temporary profile with local tracks. Delay a background write, replace the
 
 Test both local builds on Intel UHD 630 and GTX 1650 Mobile. Record Vulkan adapter, driver, scale and launch method. Check cold start, 100% and 150% scaling, resizing, Album Art and return to the library. Compare CPU and memory over five minutes each at idle, during playback and with visuals.
 
-The native player no longer starts the shader worker. For standalone shader tests, trace NoStage through Stage.open and NoStage.why in visuals/linux/linux.blood and vl_open in visuals/linux/gpu.c. Distinguish missing adapters, device failures and shader errors. Keep audio playing if only the visualizer fails. Require 9/9 on supported hardware and a failure test with useful diagnostics.
+The native player displays Album Art. For standalone shader tests, trace NoStage through Stage.open and NoStage.why in visuals/linux/linux.blood and vl_open in visuals/linux/gpu.c. Distinguish missing adapters, device failures and shader errors. Keep audio playing if only the visualizer fails. Require 9/9 on supported hardware and a failure test with useful diagnostics.
 
 ### P0.2 — Packaging and release
 

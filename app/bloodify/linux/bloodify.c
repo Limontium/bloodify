@@ -1263,24 +1263,6 @@ static void mpris_start(void) {
     }
 }
 
-// ---- textures: sheets of bytes, as the window takes no texture of the visuals' device
-
-extern uint64_t vl_sheet_new(uint64_t w, uint64_t h); // visuals/linux/gpu.c
-extern void vl_sheet_free(uint64_t t);
-
-void bl_texture_free(uint64_t t) { vl_sheet_free(t); }
-
-int32_t bl_textures(uint64_t w, uint64_t h, uint64_t *out, uint64_t n) {
-    for (uint64_t i = 0; i < n; i++) out[i] = 0;
-    for (uint64_t i = 0; i < n; i++) {
-        out[i] = vl_sheet_new(w, h);
-        if (out[i]) continue;
-        while (i--) { vl_sheet_free(out[i]); out[i] = 0; }
-        return 0;
-    }
-    return 1;
-}
-
 // ---- diagnostics & process info
 
 static double mono_seconds(void) {

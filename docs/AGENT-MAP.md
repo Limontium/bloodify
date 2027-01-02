@@ -12,7 +12,7 @@ blood show --callers visuals.linux.Stage.open
 blood --json map --deps --limit 10000
 ```
 
-Blood 0.0.23 was used for the audit. The default output limit hides some dependencies. Confirm callers with the compiler and search for events, D-Bus strings and C bindings with ripgrep. For example, run `rg -n 'Stage.open|Gpu.open|vl_open' visuals/linux app/bloodify/canvas.blood`.
+Blood 0.0.23 was used for the audit. The default output limit hides some dependencies. Confirm callers with the compiler and search for events, D-Bus strings and C bindings with ripgrep. For example, run `rg -n 'Stage.open|Gpu.open|vl_open' visuals/linux`.
 
 ## Where to start
 
